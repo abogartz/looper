@@ -542,3 +542,34 @@ func TestDiscoverTrustedPRFlowsForDocument(t *testing.T) {
 		t.Errorf("new-head wrapper = {pr:%d head:%q}, want {pr:30 head:abc999}", newWrapper.PRNumber, newWrapper.HeadSHA)
 	}
 }
+
+// TestExternalChangesRequestedAfter pins the mid-review external-review
+// override: an outside CHANGES_REQUESTED submitted after our reviewer
+// started routes the flow to the fixer; stale, bot, and approve reviews
+// do not.
+func TestExternalChangesRequestedAfter(t *testing.T) {
+	cutoff := time.Date(2026, time.December, 23, 20, 0, 0, 0, time.UTC)
+	review := func(author any, state, at string) map[string]any {
+		return map[string]any{"author": author, "state": state, "submittedAt": at}
+	}
+	cases := []struct {
+		name    string
+		reviews []map[string]any
+		want    string
+	}{
+		{name: "outside changes after cutoff", reviews: []map[string]any{review(map[string]any{"login": "WhollyMindless"}, "CHANGES_REQUESTED", "2026-12-23T20:05:00Z")}, want: "WhollyMindless"},
+		{name: "outside changes before cutoff ignored", reviews: []map[string]any{review(map[string]any{"login": "WhollyMindless"}, "CHANGES_REQUESTED", "2026-12-23T19:55:00Z")}, want: ""},
+		{name: "looper bot changes ignored", reviews: []map[string]any{review(map[string]any{"login": "ocsi-reviewer"}, "CHANGES_REQUESTED", "2026-12-23T20:05:00Z")}, want: ""},
+		{name: "outside approve ignored", reviews: []map[string]any{review(map[string]any{"login": "WhollyMindless"}, "APPROVED", "2026-12-23T20:05:00Z")}, want: ""},
+		{name: "string author shape", reviews: []map[string]any{review("WhollyMindless", "CHANGES_REQUESTED", "2026-12-23T20:05:00Z")}, want: "WhollyMindless"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, found := externalChangesRequestedAfter(tc.reviews, cutoff)
+			wantFound := tc.want != ""
+			if found != wantFound || got != tc.want {
+				t.Errorf("externalChangesRequestedAfter() = (%q, %v), want (%q, %v)", got, found, tc.want, wantFound)
+			}
+		})
+	}
+}

@@ -326,6 +326,27 @@ func watchFlowStep(ctx context.Context, input defaultSchedulerTickInput, loop st
 			wrapper.Severity = sev
 		}
 	}
+	// External reviews submitted while our reviewer was running are not in
+	// its snapshot. If an outside reviewer (e.g. WM) requested changes after
+	// the reviewer step started, do not settle on our APPROVE: route to the
+	// fixer instead (its runner reads live PR threads at start, WM's
+	// included). The reverse never applies: an external APPROVE does not
+	// override our reviewer's changes-requested verdict.
+	if outcome == flow.OutcomeApproved && step.ExecutionRole() == "reviewer" && input.GitHubGateway != nil && wrapper.PRNumber > 0 {
+		if cutoff, perr := time.Parse(time.RFC3339Nano, child.CreatedAt); perr == nil && !cutoff.IsZero() {
+			detail, derr := input.GitHubGateway.ViewPullRequestForReviewer(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: wrapper.PRNumber})
+			if derr != nil {
+				if input.Logger != nil {
+					input.Logger.Warn("flow lane could not check external reviews after reviewer approval", map[string]any{"projectId": loop.ProjectID, "loopId": loop.ID, "error": derr.Error()})
+				}
+			} else if author, found := externalChangesRequestedAfter(detail.Reviews, cutoff); found {
+				if input.Logger != nil {
+					input.Logger.Info("flow lane external review override", map[string]any{"projectId": loop.ProjectID, "loopId": loop.ID, "step": step.ID, "author": author})
+				}
+				outcome = flow.OutcomeChangesRequested
+			}
+		}
+	}
 	state = flow.FinishStep(document, state, step, outcome)
 	wrapper.State = state
 	return persistFlowState(ctx, input, loop, wrapper, nowISO)
@@ -649,6 +670,50 @@ func discoverReadyFlowsForDocument(ctx context.Context, input defaultSchedulerTi
 		}
 	}
 	return created, nil
+}
+
+// externalChangesRequestedAfter reports whether any non-looper review
+// requested changes strictly after cutoff, returning that reviewer login.
+// Looper bot reviews (ocsi-*) never count: our own reviewer's verdict is
+// already the derived outcome being checked.
+func externalChangesRequestedAfter(reviews []map[string]any, cutoff time.Time) (string, bool) {
+	for _, review := range reviews {
+		if !strings.EqualFold(flowReviewString(review["state"]), "CHANGES_REQUESTED") {
+			continue
+		}
+		author := flowReviewAuthorLogin(review["author"])
+		if author == "" || strings.HasPrefix(strings.ToLower(author), "ocsi-") {
+			continue
+		}
+		atText := flowReviewString(review["submittedAt"])
+		if atText == "" {
+			atText = flowReviewString(review["updatedAt"])
+		}
+		at, err := time.Parse(time.RFC3339Nano, atText)
+		if err != nil {
+			continue
+		}
+		if at.After(cutoff) {
+			return author, true
+		}
+	}
+	return "", false
+}
+
+func flowReviewString(value any) string {
+	text, _ := value.(string)
+	return strings.TrimSpace(text)
+}
+
+func flowReviewAuthorLogin(value any) string {
+	switch author := value.(type) {
+	case string:
+		return strings.TrimSpace(author)
+	case map[string]any:
+		return flowReviewString(author["login"])
+	default:
+		return ""
+	}
 }
 
 type flowIssueViewer interface {
