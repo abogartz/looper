@@ -1,6 +1,6 @@
 name: trusted-review
 trigger:
-  prAuthor: [WhollyMindless, abogartz]
+  prAuthor: [WhollyMindless]
   repo: abogartz/autofix-scratch
 steps:
   - id: review

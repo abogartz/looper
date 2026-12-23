@@ -423,8 +423,8 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse(repo flows/trusted-review.yaml): %v", err)
 	}
-	if len(doc.Trigger.PRAuthor) != 2 || doc.Trigger.PRAuthor[0] != "WhollyMindless" || doc.Trigger.PRAuthor[1] != "abogartz" {
-		t.Errorf("trigger.prAuthor = %v, want [WhollyMindless abogartz]", doc.Trigger.PRAuthor)
+	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "WhollyMindless" {
+		t.Errorf("trigger.prAuthor = %v, want [WhollyMindless] (abogartz routes to my-pr-review.yaml)", doc.Trigger.PRAuthor)
 	}
 	if doc.Trigger.Repo != "abogartz/autofix-scratch" {
 		t.Errorf("trigger.repo = %q, want abogartz/autofix-scratch (scratch-only scope)", doc.Trigger.Repo)
