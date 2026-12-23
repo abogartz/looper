@@ -1,0 +1,18 @@
+name: my-pr-review
+trigger:
+  prAuthor: [abogartz]
+  repo: abogartz/autofix-scratch
+steps:
+  - id: review
+    role: reviewer
+    prompt: prompts/reviewer.md
+    model: evo/nemochonk#low
+    maxIterations: 3
+  - id: fix
+    role: fixer
+    needs: [review]
+    when:
+      reviewOutcome: changes_requested
+    prompt: prompts/fixer.md
+    model: evo/swift
+    repeat: review

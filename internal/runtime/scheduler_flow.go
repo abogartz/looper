@@ -523,6 +523,10 @@ func flowDocumentPath(cfg *config.Config) string {
 	return flowDocumentPathFor(cfg, "LOOPER_PR_AUTOFIX_FLOW_PATH", "pr-autofix.yaml")
 }
 
+func myFlowDocumentPath(cfg *config.Config) string {
+	return flowDocumentPathFor(cfg, "LOOPER_MY_REVIEW_FLOW_PATH", "my-pr-review.yaml")
+}
+
 func trustedFlowDocumentPath(cfg *config.Config) string {
 	return flowDocumentPathFor(cfg, "LOOPER_TRUSTED_REVIEW_FLOW_PATH", "trusted-review.yaml")
 }
@@ -821,8 +825,21 @@ func discoverTrustedPRFlows(ctx context.Context, input defaultSchedulerTickInput
 	if input.GitHubGateway == nil {
 		return nil
 	}
-	path := trustedFlowDocumentPath(input.Config)
-	if path == "" {
+	// Author groups split by document: WM gets review-only
+	// (trusted-review.yaml), abogartz gets reviewer+fixer (my-pr-review.yaml).
+	// An author listed in an earlier document wins for that tick because the
+	// created loop dedupes later documents by target+head.
+	paths := []string{trustedFlowDocumentPath(input.Config), myFlowDocumentPath(input.Config)}
+	for _, path := range paths {
+		if err := discoverTrustedPRFlowsFromPath(ctx, input, project, repo, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func discoverTrustedPRFlowsFromPath(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, path string) error {
+	if strings.TrimSpace(path) == "" {
 		return nil
 	}
 	document, dir, err := loadFlowDocument(path)

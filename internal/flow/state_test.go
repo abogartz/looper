@@ -428,3 +428,41 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 		t.Errorf("review step = %#v, want reviewer on evo/nemochonk#low", step)
 	}
 }
+
+// TestParseRepoMyPRReviewFlow pins abogartz's own-PR flow: same author
+// trigger and repo scope, but reviewer plus fixer rounds (fix repeats
+// review, capped on the review step).
+func TestParseRepoMyPRReviewFlow(t *testing.T) {
+	data, err := os.ReadFile("../../flows/my-pr-review.yaml")
+	if err != nil {
+		t.Fatalf("read my-pr review flow: %v", err)
+	}
+	doc, err := Parse(data, "../../flows", func(promptPath string) error {
+		if _, statErr := os.Stat("../../flows/" + promptPath); statErr != nil {
+			return statErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Parse(repo flows/my-pr-review.yaml): %v", err)
+	}
+	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "abogartz" {
+		t.Errorf("trigger.prAuthor = %v, want [abogartz]", doc.Trigger.PRAuthor)
+	}
+	if doc.Trigger.Repo != "abogartz/autofix-scratch" {
+		t.Errorf("trigger.repo = %q, want abogartz/autofix-scratch", doc.Trigger.Repo)
+	}
+	if len(doc.Steps) != 2 {
+		t.Fatalf("steps = %d, want review+fix", len(doc.Steps))
+	}
+	review, fix := doc.Steps[0], doc.Steps[1]
+	if review.ID != "review" || review.Role != "reviewer" || review.Model != "evo/nemochonk#low" || review.MaxIterations != 3 {
+		t.Errorf("review step = %#v, want reviewer evo/nemochonk#low maxIterations 3 (repeat cap lives on the repeat target)", review)
+	}
+	if fix.ID != "fix" || fix.Role != "fixer" || fix.ExecutionRole() != "fixer" || fix.Model != "evo/swift" || fix.Repeat != "review" {
+		t.Errorf("fix step = %#v, want fixer seat on fixer runner, evo/swift, repeat review", fix)
+	}
+	if fix.When == nil || fix.When.ReviewOutcome != OutcomeChangesRequested {
+		t.Errorf("fix when = %#v, want reviewOutcome changes_requested", fix.When)
+	}
+}
