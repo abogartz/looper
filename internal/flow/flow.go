@@ -37,9 +37,14 @@ type Flow struct {
 	Dir     string  `yaml:"-" json:"-"` // directory of the source file, for resolving prompt paths
 }
 
-// Trigger declares how a flow starts on an issue.
+// Trigger declares how a flow starts. An issue flow sets Label (issues
+// carrying it start the flow); a trusted-contributor PR flow sets
+// PRAuthor (open PRs by these authors start the flow) and optionally Repo
+// to scope it to one repository.
 type Trigger struct {
-	Label string `yaml:"label" json:"label"`
+	Label    string   `yaml:"label,omitempty" json:"label,omitempty"`
+	PRAuthor []string `yaml:"prAuthor,omitempty" json:"prAuthor,omitempty"`
+	Repo     string   `yaml:"repo,omitempty" json:"repo,omitempty"`
 }
 
 // Step is one deterministic unit of work in a flow.
@@ -122,6 +127,9 @@ type Wrapper struct {
 	// created; the implement step uses it as the PR title instead of a
 	// generated placeholder.
 	IssueTitle string `json:"issueTitle,omitempty"`
+	// HeadSHA is the PR head a PR-triggered flow was created for; settled
+	// flows dedupe on it so the same head is not re-reviewed every tick.
+	HeadSHA string `json:"headSha,omitempty"`
 }
 
 // Parse decodes and validates a flow document. promptCheck, when non-nil,
@@ -146,8 +154,15 @@ func (f Flow) Validate(promptCheck func(path string) error) error {
 	if !namePattern.MatchString(f.Name) {
 		return fmt.Errorf("flow name %q must match %s", f.Name, namePattern)
 	}
-	if strings.TrimSpace(f.Trigger.Label) == "" {
-		return fmt.Errorf("flow %q: trigger.label is required", f.Name)
+	hasAuthor := false
+	for _, author := range f.Trigger.PRAuthor {
+		if strings.TrimSpace(author) == "" {
+			return fmt.Errorf("flow %q: trigger.prAuthor entries must not be blank", f.Name)
+		}
+		hasAuthor = true
+	}
+	if strings.TrimSpace(f.Trigger.Label) == "" && !hasAuthor {
+		return fmt.Errorf("flow %q: trigger.label or trigger.prAuthor is required", f.Name)
 	}
 	if len(f.Steps) == 0 {
 		return fmt.Errorf("flow %q: at least one step is required", f.Name)

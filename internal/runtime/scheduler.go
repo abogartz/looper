@@ -4210,6 +4210,12 @@ func runDefaultSchedulerTick(ctx context.Context, input defaultSchedulerTickInpu
 			}
 			return nil
 		}))
+		appendErr(runSchedulerLane(input, "trusted PR discovery", project.ID, repo, func() error {
+			if err := discoverTrustedPRFlows(ctx, input, project, repo); err != nil {
+				return wrapSchedulerError("trusted PR discovery", project.ID, repo, err)
+			}
+			return nil
+		}))
 		appendErr(runSchedulerLane(input, "flow advance", project.ID, repo, func() error {
 			items, err := runFlowLane(ctx, input, project, repo)
 			trackRunnableDiscovery(items)

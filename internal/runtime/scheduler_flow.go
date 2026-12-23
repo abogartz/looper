@@ -67,7 +67,7 @@ func runFlowLane(ctx context.Context, input defaultSchedulerTickInput, project s
 // returns an empty string when the target is missing or malformed.
 func flowLoopRepo(loop storage.LoopRecord) string {
 	target := derefString(loop.TargetID)
-	if !strings.HasPrefix(target, "issue:") {
+	if !strings.HasPrefix(target, "issue:") && !strings.HasPrefix(target, "pr:") {
 		return ""
 	}
 	parts := strings.Split(target, ":")
@@ -499,19 +499,27 @@ type flowIssueLister interface {
 // flows/pr-autofix.yaml under the daemon working directory (falling back to
 // the process cwd and the executable's parent directory).
 func flowDocumentPath(cfg *config.Config) string {
-	if path := strings.TrimSpace(os.Getenv("LOOPER_PR_AUTOFIX_FLOW_PATH")); path != "" {
+	return flowDocumentPathFor(cfg, "LOOPER_PR_AUTOFIX_FLOW_PATH", "pr-autofix.yaml")
+}
+
+func trustedFlowDocumentPath(cfg *config.Config) string {
+	return flowDocumentPathFor(cfg, "LOOPER_TRUSTED_REVIEW_FLOW_PATH", "trusted-review.yaml")
+}
+
+func flowDocumentPathFor(cfg *config.Config, envName, filename string) string {
+	if path := strings.TrimSpace(os.Getenv(envName)); path != "" {
 		return path
 	}
 	candidates := []string{}
 	if cfg != nil && strings.TrimSpace(cfg.Daemon.WorkingDirectory) != "" {
-		candidates = append(candidates, filepath.Join(cfg.Daemon.WorkingDirectory, "flows", "pr-autofix.yaml"))
+		candidates = append(candidates, filepath.Join(cfg.Daemon.WorkingDirectory, "flows", filename))
 	}
 	if cwd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, filepath.Join(cwd, "flows", "pr-autofix.yaml"))
+		candidates = append(candidates, filepath.Join(cwd, "flows", filename))
 	}
 	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "..", "flows", "pr-autofix.yaml"))
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "flows", "pr-autofix.yaml"))
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "..", "flows", filename))
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "flows", filename))
 	}
 	for _, candidate := range candidates {
 		if _, err := os.Stat(candidate); err == nil {
@@ -721,6 +729,170 @@ func createDiscoveredFlowLoop(ctx context.Context, input defaultSchedulerTickInp
 		TargetType:   string(domain.LoopTargetTypeIssue),
 		TargetID:     &targetID,
 		Repo:         &repoValue,
+		Status:       string(domain.LoopStatusRunning),
+		ConfigJSON:   &configJSON,
+		MetadataJSON: &metadataJSON,
+		NextRunAt:    &nowISO,
+		CreatedAt:    nowISO,
+		UpdatedAt:    nowISO,
+	}
+	if err := input.Repos.Loops.Upsert(ctx, record); err != nil {
+		return storage.LoopRecord{}, err
+	}
+	return record, nil
+}
+
+type flowPRLister interface {
+	ListOpenPullRequests(ctx context.Context, input githubinfra.ListOpenPullRequestsInput) ([]githubinfra.PullRequestSummary, error)
+}
+
+// discoverTrustedPRFlows starts review-only flows for open PRs authored by
+// trusted contributors named in flows/trusted-review.yaml
+// (trigger.prAuthor, optionally scoped by trigger.repo). Authorship is the
+// trigger: no label or assignee is required. Settled flows dedupe on PR
+// head SHA so the same head is not re-reviewed every tick; a new head
+// starts a fresh flow.
+func discoverTrustedPRFlows(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo string) error {
+	if input.GitHubGateway == nil {
+		return nil
+	}
+	path := trustedFlowDocumentPath(input.Config)
+	if path == "" {
+		return nil
+	}
+	document, dir, err := loadFlowDocument(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if input.Logger != nil {
+				input.Logger.Debug("trusted PR discovery skipped: flow document not found", map[string]any{"projectId": project.ID, "path": path})
+			}
+			return nil
+		}
+		if input.Logger != nil {
+			input.Logger.Warn("trusted PR discovery skipped: invalid flow document", map[string]any{"projectId": project.ID, "path": path, "error": err.Error()})
+		}
+		return nil
+	}
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, project, repo, document, dir, input.GitHubGateway)
+	if err != nil {
+		return err
+	}
+	if len(created) > 0 && input.RequestSchedulerWake != nil {
+		input.RequestSchedulerWake()
+	}
+	return nil
+}
+
+func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo string, document flow.Flow, dir string, lister flowPRLister) ([]storage.LoopRecord, error) {
+	trusted := map[string]struct{}{}
+	for _, author := range document.Trigger.PRAuthor {
+		if trimmed := strings.ToLower(strings.TrimSpace(author)); trimmed != "" {
+			trusted[trimmed] = struct{}{}
+		}
+	}
+	if len(trusted) == 0 {
+		return nil, nil
+	}
+	if scope := strings.TrimSpace(document.Trigger.Repo); scope != "" && !strings.EqualFold(scope, repo) {
+		return nil, nil
+	}
+	prs, err := lister.ListOpenPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: project.RepoPath, Limit: 50})
+	if err != nil {
+		return nil, err
+	}
+	loops, err := input.Repos.Loops.ListFiltered(ctx, storage.ListLoopsOptions{ProjectID: project.ID})
+	if err != nil {
+		return nil, err
+	}
+	existingByTarget := map[string][]storage.LoopRecord{}
+	for _, loop := range loops {
+		if loop.Type == string(domain.LoopTypeFlow) {
+			target := derefString(loop.TargetID)
+			existingByTarget[target] = append(existingByTarget[target], loop)
+		}
+	}
+	nowISO := flowNowISO(input)
+	var created []storage.LoopRecord
+	for _, pr := range prs {
+		if pr.Number <= 0 || pr.IsDraft {
+			continue
+		}
+		if pr.State != "" && !strings.EqualFold(pr.State, "OPEN") {
+			continue
+		}
+		if _, ok := trusted[strings.ToLower(strings.TrimSpace(pr.Author))]; !ok {
+			continue
+		}
+		targetID := fmt.Sprintf("pr:%s:%d", repo, pr.Number)
+		head := strings.TrimSpace(pr.HeadSHA)
+		if trustedPRFlowExists(existingByTarget[targetID], head) {
+			continue
+		}
+		record, createErr := createTrustedPRFlowLoop(ctx, input, project, repo, targetID, pr, document, dir, nowISO)
+		if createErr != nil {
+			return created, createErr
+		}
+		created = append(created, record)
+		existingByTarget[targetID] = append(existingByTarget[targetID], record)
+	}
+	return created, nil
+}
+
+func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
+	for _, loop := range existing {
+		if flowLoopActive(loop.Status) {
+			return true
+		}
+		settledHead := ""
+		if loop.ConfigJSON != nil {
+			var wrapper flowWrapper
+			if json.Unmarshal([]byte(*loop.ConfigJSON), &wrapper) == nil {
+				settledHead = strings.TrimSpace(wrapper.HeadSHA)
+			}
+		}
+		if settledHead == "" && loop.MetadataJSON != nil {
+			var meta map[string]any
+			if json.Unmarshal([]byte(*loop.MetadataJSON), &meta) == nil {
+				settledHead, _ = meta["headSha"].(string)
+				settledHead = strings.TrimSpace(settledHead)
+			}
+		}
+		if settledHead != "" && headSHA != "" && strings.EqualFold(settledHead, headSHA) {
+			return true
+		}
+		if settledHead == "" && headSHA == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func createTrustedPRFlowLoop(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, targetID string, pr githubinfra.PullRequestSummary, document flow.Flow, dir, nowISO string) (storage.LoopRecord, error) {
+	seq, err := input.Repos.Loops.AllocateSeq(ctx)
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	metadata, err := json.Marshal(map[string]any{"flow": document.Name, "trigger": "prAuthor", "author": pr.Author, "prNumber": pr.Number, "headSha": pr.HeadSHA, "manual": false, "triggeredBy": "pr-discovery"})
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	configBytes, err := json.Marshal(flowWrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir, PRNumber: pr.Number, IssueTitle: pr.Title, HeadSHA: pr.HeadSHA})
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	metadataJSON := string(metadata)
+	configJSON := string(configBytes)
+	repoValue := repo
+	prNumber := pr.Number
+	record := storage.LoopRecord{
+		ID:           eventlog.NewEventID("loop"),
+		Seq:          seq,
+		ProjectID:    project.ID,
+		Type:         string(domain.LoopTypeFlow),
+		TargetType:   "pull_request",
+		TargetID:     &targetID,
+		Repo:         &repoValue,
+		PRNumber:     &prNumber,
 		Status:       string(domain.LoopStatusRunning),
 		ConfigJSON:   &configJSON,
 		MetadataJSON: &metadataJSON,

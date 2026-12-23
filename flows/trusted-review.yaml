@@ -1,0 +1,9 @@
+name: trusted-review
+trigger:
+  prAuthor: [WhollyMindless, abogartz]
+  repo: abogartz/autofix-scratch
+steps:
+  - id: review
+    role: reviewer
+    prompt: prompts/reviewer.md
+    model: evo/nemochonk#low

@@ -446,3 +446,99 @@ func TestFlowLoopExistsForTargetSettled(t *testing.T) {
 		t.Error("active flow loop should always dedupe")
 	}
 }
+
+type fakeFlowPRLister struct {
+	prs []githubinfra.PullRequestSummary
+}
+
+func (f *fakeFlowPRLister) ListOpenPullRequests(_ context.Context, _ githubinfra.ListOpenPullRequestsInput) ([]githubinfra.PullRequestSummary, error) {
+	return f.prs, nil
+}
+
+// TestDiscoverTrustedPRFlowsForDocument covers author-triggered review
+// flows: trusted authors' open non-draft PRs start flows with the PR number
+// and head SHA preset; untrusted authors and drafts are skipped; active
+// and settled-same-head flows dedupe; a new head starts a fresh flow.
+func TestDiscoverTrustedPRFlowsForDocument(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	doc := flow.Flow{
+		Name:    "trusted-review",
+		Trigger: flow.Trigger{PRAuthor: []string{"WhollyMindless", "abogartz"}, Repo: "acme/scratch"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "review", Role: "reviewer", Prompt: "prompts/reviewer.md", Model: "evo/nemochonk#low"},
+		},
+	}
+	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
+		{Number: 30, Title: "feat(calc): add divide", Author: "WhollyMindless", State: "OPEN", HeadSHA: "abc123"},
+		{Number: 31, Title: "fix(calc): zero guard", Author: "abogartz", State: "OPEN", HeadSHA: "def456"},
+		{Number: 32, Title: "random PR", Author: "randomuser", State: "OPEN", HeadSHA: "ghi789"},
+		{Number: 33, Title: "draft PR", Author: "WhollyMindless", State: "OPEN", IsDraft: true, HeadSHA: "jkl000"},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC) },
+	}
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(created) != 2 {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() created %d loops, want 2 (WhollyMindless + abogartz PRs)", len(created))
+	}
+	first := created[0]
+	if first.TargetType != "pull_request" || first.TargetID == nil || *first.TargetID != "pr:acme/scratch:30" {
+		t.Fatalf("first created loop target = %q/%v, want pull_request pr:acme/scratch:30", first.TargetType, first.TargetID)
+	}
+	if first.ConfigJSON == nil {
+		t.Fatal("first created loop has no ConfigJSON")
+	}
+	wrapper := flow.Wrapper{}
+	if err := json.Unmarshal([]byte(*first.ConfigJSON), &wrapper); err != nil {
+		t.Fatalf("json.Unmarshal(wrapper) error = %v", err)
+	}
+	if wrapper.PRNumber != 30 || wrapper.HeadSHA != "abc123" || wrapper.IssueTitle != "feat(calc): add divide" {
+		t.Errorf("wrapper = {pr:%d head:%q title:%q}, want {pr:30 head:abc123 title:feat(calc): add divide}", wrapper.PRNumber, wrapper.HeadSHA, wrapper.IssueTitle)
+	}
+
+	createdAgain, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("second discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(createdAgain) != 0 {
+		t.Errorf("second discovery created %d loops, want 0 (active flows dedupe)", len(createdAgain))
+	}
+
+	// Settle both flows on the same heads: still no new loops.
+	for _, record := range created {
+		record.Status = "completed"
+		if err := f.repos.Loops.Upsert(ctx, record); err != nil {
+			t.Fatalf("Upsert(settled loop) error = %v", err)
+		}
+	}
+	createdSettled, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("settled discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(createdSettled) != 0 {
+		t.Errorf("settled same-head discovery created %d loops, want 0", len(createdSettled))
+	}
+
+	// A new head on PR 30 starts a fresh flow.
+	lister.prs[0].HeadSHA = "abc999"
+	createdNewHead, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("new-head discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(createdNewHead) != 1 {
+		t.Fatalf("new-head discovery created %d loops, want 1", len(createdNewHead))
+	}
+	newWrapper := flow.Wrapper{}
+	if err := json.Unmarshal([]byte(*createdNewHead[0].ConfigJSON), &newWrapper); err != nil {
+		t.Fatalf("json.Unmarshal(new wrapper) error = %v", err)
+	}
+	if newWrapper.PRNumber != 30 || newWrapper.HeadSHA != "abc999" {
+		t.Errorf("new-head wrapper = {pr:%d head:%q}, want {pr:30 head:abc999}", newWrapper.PRNumber, newWrapper.HeadSHA)
+	}
+}

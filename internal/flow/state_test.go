@@ -393,3 +393,38 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 		}
 	}
 }
+
+// TestParseRepoTrustedReviewFlow pins the trusted-contributor review flow:
+// author-triggered, repo-scoped to the scratch repo, review-only on
+// nemochonk at low thinking.
+func TestParseRepoTrustedReviewFlow(t *testing.T) {
+	data, err := os.ReadFile("../../flows/trusted-review.yaml")
+	if err != nil {
+		t.Fatalf("read trusted review flow: %v", err)
+	}
+	doc, err := Parse(data, "../../flows", func(promptPath string) error {
+		if _, statErr := os.Stat("../../flows/" + promptPath); statErr != nil {
+			return statErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Parse(repo flows/trusted-review.yaml): %v", err)
+	}
+	if len(doc.Trigger.PRAuthor) != 2 || doc.Trigger.PRAuthor[0] != "WhollyMindless" || doc.Trigger.PRAuthor[1] != "abogartz" {
+		t.Errorf("trigger.prAuthor = %v, want [WhollyMindless abogartz]", doc.Trigger.PRAuthor)
+	}
+	if doc.Trigger.Repo != "abogartz/autofix-scratch" {
+		t.Errorf("trigger.repo = %q, want abogartz/autofix-scratch (scratch-only scope)", doc.Trigger.Repo)
+	}
+	if doc.Trigger.Label != "" {
+		t.Errorf("trigger.label = %q, want empty (author-triggered, not label-triggered)", doc.Trigger.Label)
+	}
+	if len(doc.Steps) != 1 {
+		t.Fatalf("steps = %d, want 1 review-only step", len(doc.Steps))
+	}
+	step := doc.Steps[0]
+	if step.ID != "review" || step.Role != "reviewer" || step.ExecutionRole() != "reviewer" || step.Model != "evo/nemochonk#low" {
+		t.Errorf("review step = %#v, want reviewer on evo/nemochonk#low", step)
+	}
+}
