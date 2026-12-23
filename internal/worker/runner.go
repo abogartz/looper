@@ -3982,8 +3982,8 @@ func isLanePlaceholderTitle(title string) bool {
 
 func hydrateWorkerInputFromIssue(work workerInput, issue IssueDetail) workerInput {
 	fallbackTitle := buildDefaultIssueWorkerTitle(work.Repo, issue.Number)
-	if work.Title == "Worker run" || work.Title == fallbackTitle || isLanePlaceholderTitle(work.Title) {
-		work.Title = issue.Title
+	if work.Title == "Worker run" || work.Title == fallbackTitle || isLanePlaceholderTitle(work.Title) || work.Title == issue.Title {
+		work.Title = semanticPRTitle(issue)
 	}
 	work.IssueRepo = resolvedIssueRepo(work, issue)
 	work.Prompt = buildIssuePrompt(work.IssueRepo, issue)
@@ -4069,6 +4069,105 @@ func buildWorkerLoopHash(loopID string) string {
 		return "worker"
 	}
 	return value
+}
+
+var semanticPRTitleRE = regexp.MustCompile(`^([a-z]+)(?:\(([^)]*)\))?!?:\s+(.*\S)$`)
+
+var semanticPRTypes = map[string]struct{}{
+	"fix": {}, "feat": {}, "docs": {}, "refactor": {}, "test": {},
+	"chore": {}, "ci": {}, "build": {}, "perf": {}, "style": {}, "revert": {},
+}
+
+// semanticPRTitle renders the deployment-required PR title form
+// `<type>(<domain>): <issue title>` (e.g. feat(calc): add divide). Titles
+// already in that form pass through unchanged; a type without a domain
+// gains the derived domain. Type comes from issue labels (bug→fix,
+// documentation→docs, otherwise feat) with title heuristics as fallback;
+// domain comes from a domain:/area:/scope: label, else the ticket title's
+// final subject word, else the repo name.
+func semanticPRTitle(issue IssueDetail) string {
+	title := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(issue.Title), "."))
+	if title == "" {
+		return title
+	}
+	if m := semanticPRTitleRE.FindStringSubmatch(title); m != nil {
+		if _, ok := semanticPRTypes[m[1]]; ok {
+			if strings.TrimSpace(m[2]) != "" {
+				return title
+			}
+			return fmt.Sprintf("%s(%s): %s", m[1], semanticPRDomain(issue.Labels, issue.URL, title), m[3])
+		}
+	}
+	return fmt.Sprintf("%s(%s): %s", semanticPRType(issue.Labels, title), semanticPRDomain(issue.Labels, issue.URL, title), title)
+}
+
+func semanticPRType(labels []string, title string) string {
+	for _, label := range labels {
+		switch strings.ToLower(strings.TrimSpace(label)) {
+		case "docs", "documentation":
+			return "docs"
+		case "bug":
+			return "fix"
+		case "enhancement", "feature":
+			return "feat"
+		}
+	}
+	lower := strings.ToLower(title)
+	switch {
+	case strings.Contains(lower, "readme") || strings.Contains(lower, "documentation") || strings.HasPrefix(lower, "docs"):
+		return "docs"
+	case strings.HasPrefix(lower, "fix") || strings.HasPrefix(lower, "correct") || strings.HasPrefix(lower, "resolve") || strings.HasPrefix(lower, "prevent") || strings.HasPrefix(lower, "repair"):
+		return "fix"
+	default:
+		return "feat"
+	}
+}
+
+func semanticPRDomain(labels []string, url, title string) string {
+	for _, label := range labels {
+		lower := strings.ToLower(strings.TrimSpace(label))
+		for _, prefix := range []string{"domain:", "area:", "scope:"} {
+			if strings.HasPrefix(lower, prefix) {
+				if domain := slugifyPRDomain(lower[len(prefix):]); domain != "" {
+					return domain
+				}
+			}
+		}
+	}
+	words := strings.Fields(title)
+	if len(words) > 0 {
+		last := strings.Trim(words[len(words)-1], ".,:;()\"'")
+		if domain := slugifyPRDomain(last); domain != "" && !semanticPRDomainStopwords[domain] {
+			return domain
+		}
+	}
+	if repo := issueRepoFromURL(url); repo != "" {
+		parts := strings.Split(repo, "/")
+		if domain := slugifyPRDomain(parts[len(parts)-1]); domain != "" {
+			return domain
+		}
+	}
+	return "misc"
+}
+
+var semanticPRDomainStopwords = map[string]bool{
+	"the": true, "a": true, "an": true, "to": true, "for": true,
+	"and": true, "or": true, "issue": true, "bug": true, "fix": true,
+	"add": true, "update": true, "function": true, "title": true,
+}
+
+func slugifyPRDomain(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '_' || r == ' ' || r == '/' || r == '.':
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 func buildDefaultIssueWorkerTitle(repo string, issueNumber int64) string {

@@ -1831,6 +1831,32 @@ func TestBuildPullRequestBodyUsesBareClosingReferenceForSameRepo(t *testing.T) {
 	}
 }
 
+// TestSemanticPRTitle pins the deployment title form
+// `<type>(<domain>): <issue title>` for flow/manual issue PRs.
+func TestSemanticPRTitle(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		issue IssueDetail
+		want  string
+	}{
+		{name: "feature ticket", issue: IssueDetail{Number: 21, Title: "add a divide function to the calc"}, want: "feat(calc): add a divide function to the calc"},
+		{name: "bug label fix type", issue: IssueDetail{Number: 9, Title: "memory row causing cache busts", Labels: []string{"bug", "severity:critical"}}, want: "fix(busts): memory row causing cache busts"},
+		{name: "docs label", issue: IssueDetail{Number: 3, Title: "document the cache behaviour", Labels: []string{"documentation"}}, want: "docs(behaviour): document the cache behaviour"},
+		{name: "domain label wins", issue: IssueDetail{Number: 4, Title: "add divide", Labels: []string{"domain:calc"}}, want: "feat(calc): add divide"},
+		{name: "already semantic unchanged", issue: IssueDetail{Number: 5, Title: "fix(calc): handle zero divide"}, want: "fix(calc): handle zero divide"},
+		{name: "type without scope gains domain", issue: IssueDetail{Number: 6, Title: "feat: add divide to the calc"}, want: "feat(calc): add divide to the calc"},
+		{name: "trailing period trimmed", issue: IssueDetail{Number: 7, Title: "add a subtract function to the calc."}, want: "feat(calc): add a subtract function to the calc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := semanticPRTitle(tc.issue); got != tc.want {
+				t.Errorf("semanticPRTitle() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHydrateWorkerInputFromIssueInfersIssueRepoFromURL(t *testing.T) {
 	t.Parallel()
 	work := hydrateWorkerInputFromIssue(workerInput{Repo: "acme/looper", IssueNumber: 27}, IssueDetail{Number: 27, Title: "Issue title", URL: "https://github.com/nexu-io/looper/issues/27"})

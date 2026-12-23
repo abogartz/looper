@@ -20,7 +20,9 @@ If reproduced: make the smallest fix inside the ticket's scope. If the fix
 must reach beyond the ticket's named component, keep fixing and say so in
 an optional Scope note in the PR body. Re-run the same repro/verification
 after the fix and record before/after results. Open exactly one pull
-request against the base branch; the body must reference the issue with
+request against the base branch, titled `<type>(<domain>): <issue title>`
+(fix/feat/docs by ticket nature; the runner enforces this form when
+missing); the body must reference the issue with
 `Closes #<n>` and carry the exact repro steps taken plus the before/after
 verification results (response shape: `responses/fixer-body.md`).
 
