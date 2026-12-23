@@ -1,0 +1,401 @@
+{
+  "artifactVersion": 1,
+  "generatedFrom": [
+    "apps/looperd/src/server/index.ts",
+    "apps/looperd/src/server/index.test.ts",
+    "specs/2026-04-17-go-port-plan/reference/daemon-http-endpoints.md"
+  ],
+  "notes": [
+    "This artifact freezes the current /api/v1 HTTP compatibility boundary for the Go port.",
+    "It covers route paths, methods, success statuses, shared response headers, request-id propagation, and local-token auth behavior.",
+    "JSON request body shapes are frozen in daemon-http.requests.compat.json.",
+    "JSON success-envelope response shapes are frozen in daemon-http.responses.compat.json."
+  ],
+  "basePath": "/api/v1",
+  "sharedBehavior": {
+    "responseHeaders": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "requestIdHeader": {
+      "name": "x-request-id",
+      "behavior": "If provided on the request, the JSON response envelope echoes the same requestId value; otherwise the daemon generates one."
+    },
+    "auth": {
+      "modeField": "config.server.authMode",
+      "noneMode": {
+        "value": "none",
+        "behavior": "Requests are accepted without Authorization. Dashboard bootstrap routes (POST /api/v1/dashboard/bootstrap/code and /exchange) return 404."
+      },
+      "localTokenMode": {
+        "value": "local-token",
+        "authorizationHeader": "Authorization: Bearer <token>",
+        "missingConfiguredToken": {
+          "status": 500,
+          "behavior": "If auth mode is local-token but config.server.localToken is empty, all requests fail before route dispatch."
+        },
+        "missingOrWrongBearerToken": {
+          "status": 401,
+          "behavior": "If the Authorization header is missing or does not exactly match the configured bearer token, the request is rejected before route dispatch."
+        },
+        "matchingBearerToken": {
+          "status": 200,
+          "behavior": "If the bearer token matches, normal route dispatch continues."
+        },
+        "dashboardBootstrapExchangeException": {
+          "path": "/api/v1/dashboard/bootstrap/exchange",
+          "method": "POST",
+          "behavior": "When authMode is local-token, POST exchange is allowed without a Bearer token so the SPA can redeem a one-shot bootstrap code for the configured localToken. Mint (POST /api/v1/dashboard/bootstrap/code) still requires a matching Bearer token. Both responses set Cache-Control: no-store."
+        },
+        "browserOriginHostAllowlist": {
+          "behavior": "For all methods (including GET/HEAD reads that expose dashboard state), if an Origin header is present, both Host and Origin must match authorities derived from server config (bind host/port, loopback aliases, optional server.baseUrl). Mismatch returns 403. Requests without Origin (CLI) are allowed. Empty Host always returns 403."
+        }
+      }
+    },
+    "genericStatuses": {
+      "routeNotFound": 404,
+      "methodNotAllowed": 405
+    }
+  },
+  "routes": [
+    {
+      "id": "healthz.get",
+      "method": "GET",
+      "path": "/api/v1/healthz",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "status.get",
+      "method": "GET",
+      "path": "/api/v1/status",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "config.get",
+      "method": "GET",
+      "path": "/api/v1/config",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "config.patch",
+      "method": "PATCH",
+      "path": "/api/v1/config",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 403, 409, 413]
+    },
+    {
+      "id": "events.list",
+      "method": "GET",
+      "path": "/api/v1/events?limit=1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400]
+    },
+    {
+      "id": "events.entity",
+      "method": "GET",
+      "path": "/api/v1/events/loop/loop_1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400]
+    },
+    {
+      "id": "pullRequests.list",
+      "method": "GET",
+      "path": "/api/v1/pull-requests",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "pullRequests.detail",
+      "method": "GET",
+      "path": "/api/v1/pull-requests/acme%2Flooper/42",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "pullRequests.status",
+      "method": "GET",
+      "path": "/api/v1/pull-requests/acme%2Flooper/42/status",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "loops.list",
+      "method": "GET",
+      "path": "/api/v1/loops",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "loops.create",
+      "method": "POST",
+      "path": "/api/v1/loops",
+      "fixture": "default",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "projectId": "project_1",
+          "type": "worker",
+          "targetType": "project",
+          "targetId": "project_1"
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 409]
+    },
+    {
+      "id": "loop.detail",
+      "method": "GET",
+      "path": "/api/v1/loops/loop_1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "loop.logs",
+      "method": "GET",
+      "path": "/api/v1/loops/1/logs",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404],
+      "notes": [
+        "Default (no follow) returns application/json success envelope with loop logs snapshot data.",
+        "See loop.logs.follow for the SSE follow contract."
+      ]
+    },
+    {
+      "id": "loop.logs.follow",
+      "method": "GET",
+      "path": "/api/v1/loops/{id}/logs?follow=1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404],
+      "response": {
+        "contentType": "text/event-stream",
+        "headers": {
+          "Cache-Control": "no-cache",
+          "Connection": "keep-alive"
+        },
+        "format": "Server-Sent Events (not a JSON success envelope)",
+        "query": {
+          "follow": "1 or true enables SSE follow mode",
+          "stderr": "optional; 1 or true streams stderr instead of stdout when applicable"
+        },
+        "events": [
+          {
+            "event": "snapshot",
+            "data": "JSON object matching the non-follow loop.logs data payload (seq, loopId, loopType, loopStatus, run, agent)"
+          },
+          {
+            "event": "chunk",
+            "data": "JSON object with content (string) and optional runId, currentStep, executionId, vendor, pid, status"
+          },
+          {
+            "event": "end",
+            "data": "JSON object with optional reason (e.g. run_completed); stream closes after this event"
+          }
+        ]
+      },
+      "notes": [
+        "follow=1 (or true) switches Content-Type to text/event-stream.",
+        "Clients must not parse the body as a JSON envelope when follow is enabled.",
+        "Non-follow GET /api/v1/loops/{id}/logs remains application/json (route id loop.logs)."
+      ]
+    },
+    {
+      "id": "loop.start",
+      "method": "POST",
+      "path": "/api/v1/loops/loop_1/start",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "loop.pause",
+      "method": "POST",
+      "path": "/api/v1/loops/loop_1/pause",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [404]
+    },
+    {
+      "id": "loop.retry",
+      "method": "POST",
+      "path": "/api/v1/loops/loop_1/retry",
+      "fixture": "default",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "mode": "auto",
+          "resetAttempts": true
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 409],
+      "notes": "Operator retry re-arms the loop. Body is retry-shaped; discardWorktreeChanges is optional and destructive."
+    },
+    {
+      "id": "loop.takeover",
+      "method": "POST",
+      "path": "/api/v1/loops/loop_1/takeover",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 503],
+      "notes": "Parks loop in human_takeover and returns worktreePath + resumeCommand when interactive resume is supported."
+    },
+    {
+      "id": "loop.handback",
+      "method": "POST",
+      "path": "/api/v1/loops/loop_1/handback",
+      "fixture": "default",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "mode": "auto",
+          "resetAttempts": true
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 409],
+      "notes": "Retry-shaped body without discardWorktreeChanges. discardWorktreeChanges is rejected on handback."
+    },
+    {
+      "id": "workers.create",
+      "method": "POST",
+      "path": "/api/v1/workers",
+      "fixture": "default",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "projectId": "project_1",
+          "title": "Wire runtime",
+          "prompt": "Wire runtime",
+          "repo": "acme/looper",
+          "baseBranch": "main"
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 409]
+    },
+    {
+      "id": "planners.create",
+      "method": "POST",
+      "path": "/api/v1/planners",
+      "fixture": "default",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "projectId": "project_1",
+          "issueNumber": 77
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "projects.list",
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "projects.create",
+      "method": "POST",
+      "path": "/api/v1/projects",
+      "fixture": "projects-enabled",
+      "request": {
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "repoPath": "/tmp/repos/looper",
+          "id": "looper",
+          "name": "Looper"
+        }
+      },
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 409, 500]
+    },
+    {
+      "id": "runs.list",
+      "method": "GET",
+      "path": "/api/v1/runs?loopId=loop_1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": []
+    },
+    {
+      "id": "run.logs",
+      "method": "GET",
+      "path": "/api/v1/runs/run_1/logs",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [404]
+    },
+    {
+      "id": "runs.active.list",
+      "method": "GET",
+      "path": "/api/v1/runs/active",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400]
+    },
+    {
+      "id": "runs.active.detail",
+      "method": "GET",
+      "path": "/api/v1/runs/active/1",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404]
+    },
+    {
+      "id": "runs.active.stop",
+      "method": "POST",
+      "path": "/api/v1/runs/active/1/stop",
+      "fixture": "runtime-control",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 404, 501]
+    },
+    {
+      "id": "dashboard.bootstrap.code",
+      "method": "POST",
+      "path": "/api/v1/dashboard/bootstrap/code",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [401, 404, 500],
+      "notes": "Requires local-token Bearer auth. Returns 404 when authMode=none. Response Cache-Control: no-store."
+    },
+    {
+      "id": "dashboard.bootstrap.exchange",
+      "method": "POST",
+      "path": "/api/v1/dashboard/bootstrap/exchange",
+      "fixture": "default",
+      "expectedStatus": 200,
+      "routeSpecificStatuses": [400, 401, 404, 500],
+      "notes": "Public exception under local-token (no Bearer required). Body {code}. Returns {token: localToken}. One-shot; invalid/expired/reused share a generic error. Returns 404 when authMode=none. Response Cache-Control: no-store."
+    }
+  ]
+}

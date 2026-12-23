@@ -1,0 +1,421 @@
+{
+  "description": "selects the config file from LOOPER_CONFIG and preserves nested config-only values on the compatibility surface",
+  "input": {
+    "env": {
+      "LOOPER_CONFIG": "configs/env-selected.json"
+    },
+    "files": {
+      "configs/env-selected.json": {
+        "server": {
+          "host": "10.0.0.5",
+          "port": 4315,
+          "authMode": "local-token",
+          "localToken": "secret-token"
+        },
+        "storage": {
+          "dbPath": "__TMP__/launchd.sqlite",
+          "backupDir": "__TMP__/launchd-backups"
+        },
+        "scheduler": {
+          "pollIntervalSeconds": 45,
+          "maxConcurrentRuns": 4,
+          "retryMaxAttempts": 7,
+          "retryBaseDelayMs": 1500,
+          "slowLaneWarnThresholdMs": 5000,
+          "discoveryCacheTtlSeconds": 30
+        },
+        "agent": {
+          "vendor": "codex",
+          "model": "gpt-5",
+          "params": {
+            "reasoning": {
+              "effort": "high"
+            }
+          },
+          "env": {
+            "OPENAI_API_KEY": "test"
+          },
+          "timeouts": {
+            "reviewerSeconds": 2700
+          }
+        },
+        "logging": {
+          "level": "debug",
+          "maxSizeMB": 20,
+          "maxFiles": 8
+        },
+        "notifications": {
+          "inApp": true,
+          "osascript": {
+            "enabled": true,
+            "soundForLevels": [
+              "failure"
+            ],
+            "throttleWindowSeconds": 120
+          }
+        },
+        "tools": {
+          "gitPath": "/cfg/git",
+          "ghPath": "/cfg/gh",
+          "osascriptPath": "/cfg/osascript"
+        },
+        "daemon": {
+          "mode": "launchd",
+          "logDir": "__TMP__/launchd-logs",
+          "workingDirectory": "__TMP__/launchd-workdir",
+          "environment": {
+            "LAUNCHD": "1"
+          }
+        },
+        "package": {
+          "distribution": "github-release",
+          "autoUpgradeEnabled": true,
+          "autoMigrateOnStartup": false,
+          "requireBackupBeforeMigrate": true
+        },
+        "defaults": {
+          "baseBranch": "release",
+          "allowAutoCommit": false,
+          "allowAutoPush": false,
+          "allowAutoApprove": true,
+          "allowAutoMerge": true,
+          "allowRiskyFixes": true,
+          "openPrStrategy": "first_commit",
+          "addSnapshotMode": "async"
+        },
+        "projects": [
+          {
+            "id": "alpha",
+            "name": "Alpha",
+            "repoPath": "__TMP__/alpha-repo",
+            "baseBranch": "develop",
+            "worktreeRoot": "__TMP__/alpha-worktrees"
+          }
+        ]
+      }
+    }
+  },
+  "expected": {
+    "config": {
+      "server": {
+        "host": "10.0.0.5",
+        "port": 4315,
+        "authMode": "local-token",
+        "localToken": "secret-token"
+      },
+      "storage": {
+        "mode": "sqlite",
+        "dbPath": "__TMP__/launchd.sqlite",
+        "backupDir": "__TMP__/launchd-backups"
+      },
+      "scheduler": {
+        "pollIntervalSeconds": 45,
+        "maxConcurrentRuns": 4,
+        "retryMaxAttempts": 7,
+        "retryBaseDelayMs": 1500,
+        "slowLaneWarnThresholdMs": 5000,
+        "discoveryCacheTtlSeconds": 30
+      },
+      "webhook": {
+        "enabled": false,
+        "fallbackPollIntervalSeconds": 300,
+        "listenPort": 0,
+        "mode": "gh-forward",
+        "publicBaseUrl": ""
+      },
+      "network": {
+        "enrolled": false,
+        "githubLogin": "",
+        "loopernetBaseUrl": "",
+        "nodeName": ""
+      },
+      "agent": {
+        "vendor": "codex",
+        "model": "gpt-5",
+        "params": {
+          "reasoning": {
+            "effort": "high"
+          }
+        },
+        "env": {
+          "OPENAI_API_KEY": "test"
+        },
+        "timeouts": {
+          "plannerSeconds": 3600,
+          "workerSeconds": 10800,
+          "reviewerSeconds": 2700,
+          "fixerSeconds": 7200,
+          "plannerIdleTimeoutSeconds": 600,
+          "plannerMaxRuntimeSeconds": 3600,
+          "workerIdleTimeoutSeconds": 900,
+          "workerMaxRuntimeSeconds": 10800,
+          "reviewerIdleTimeoutSeconds": 600,
+          "reviewerMaxRuntimeSeconds": 2700,
+          "fixerIdleTimeoutSeconds": 600,
+          "fixerMaxRuntimeSeconds": 7200
+        },
+        "nativeResume": {
+          "enabled": true
+        }
+      },
+      "logging": {
+        "level": "debug",
+        "maxSizeMB": 20,
+        "maxFiles": 8
+      },
+      "notifications": {
+        "inApp": true,
+        "osascript": {
+          "enabled": true,
+          "soundForLevels": [
+            "failure"
+          ],
+          "throttleWindowSeconds": 120
+        },
+        "webhook": {
+          "enabled": false,
+          "urlEnv": "",
+          "format": "generic",
+          "levels": null,
+          "throttleWindowSeconds": 60
+        }
+      },
+      "disclosure": {
+        "enabled": true,
+        "includeAgent": true,
+        "includeOS": false,
+        "channels": {
+          "gitCommit": true,
+          "pullRequest": true,
+          "issueComment": true,
+          "reviewComment": true,
+          "inlineCommentVisible": true
+        }
+      },
+      "tools": {
+        "gitPath": "/cfg/git",
+        "ghPath": "/cfg/gh",
+        "looperPath": "/detected/looper",
+        "osascriptPath": "/cfg/osascript"
+      },
+      "daemon": {
+        "mode": "launchd",
+        "restartPolicy": "on-failure",
+        "restartThrottleSeconds": 10,
+        "logDir": "__TMP__/launchd-logs",
+        "workingDirectory": "__TMP__/launchd-workdir",
+        "environment": {
+          "LAUNCHD": "1"
+        },
+        "worktreeCleanup": {
+          "enabled": true,
+          "interval": "24h",
+          "retentionDays": 7,
+          "maxPerTick": 10,
+          "includeOrphans": false,
+          "dryRun": false
+        }
+      },
+      "package": {
+        "distribution": "github-release",
+        "autoUpgradeEnabled": true,
+        "autoMigrateOnStartup": false,
+        "requireBackupBeforeMigrate": true
+      },
+      "defaults": {
+        "baseBranch": "release",
+        "allowAutoCommit": false,
+        "allowAutoPush": false,
+        "allowAutoApprove": true,
+        "allowAutoMerge": true,
+        "allowRiskyFixes": true,
+        "fixAllPullRequests": false,
+        "openPrStrategy": "first_commit",
+        "addSnapshotMode": "async",
+        "loop": {
+          "quietPeriodSeconds": 60
+        }
+      },
+      "roles": {
+        "coordinator": {
+          "enabled": false,
+          "pollInterval": "5m",
+          "triage": {
+            "triagedLabel": "triaged",
+            "maxIssueAgeDays": 7,
+            "maxPerTick": 5,
+            "disposition": {
+              "outOfScopeLabel": "wontfix",
+              "unclearLabel": "needs-info",
+              "reTriageOnAuthorReply": true
+            }
+          },
+          "dependencies": {
+            "enabled": false,
+            "apiTimeoutSeconds": 10,
+            "apiRetryAttempts": 3
+          },
+          "mergeWatch": {
+            "maxIndeterminateDuration": "15m",
+            "transientRetries": 3
+          },
+          "dispatch": {
+            "mode": "human-gated",
+            "humanGate": {
+              "slashCommands": [
+                "/plan",
+                "/implement"
+              ],
+              "allowedUsers": []
+            },
+            "autonomous": {
+              "delayMinutes": 30,
+              "holdLabel": "looper:hold"
+            },
+            "assignTo": ""
+          }
+        },
+        "planner": {
+          "autoDiscovery": true,
+          "triggers": {
+            "labels": [
+              "looper:plan"
+            ],
+            "labelMode": "all",
+            "requireAssigneeCurrentUser": true
+          }
+        },
+        "reviewer": {
+          "autoMerge": {
+            "enabled": false,
+            "requireBranchProtection": true,
+            "scope": "looper-only",
+            "strategy": "squash",
+            "transientRetries": 3
+          },
+          "behavior": {
+            "loop": {
+              "enabledByDefault": true,
+              "quietPeriodSeconds": 60,
+              "minPublishIntervalSeconds": 300,
+              "maxIterationsPerPR": 20,
+              "maxIterationsPerHead": 1,
+              "maxPublishesPerPR": 3,
+              "maxWallClockSeconds": 0,
+              "maxConsecutiveFailures": 3,
+              "maxAgentExecutionsPerPR": 25,
+              "stopOnApproved": false,
+              "stopOnReadyLabel": true,
+              "stopOnIdenticalOutput": true
+            },
+            "retry": {
+              "enhancedTransientClassification": false,
+              "extraTransientErrorPatterns": [],
+              "recoverExistingMatchedFailures": false,
+              "autoRecoveryMaxAttempts": 3,
+              "maxDelayMs": 300000
+            },
+            "scope": "changed_ranges",
+            "publishMode": "single_review",
+            "reviewEvents": {
+              "clean": "APPROVE",
+              "blocking": "REQUEST_CHANGES"
+            },
+            "detectDuplicateFindings": true,
+            "nativeResume": {
+              "onHeadChange": false,
+              "reReviewPromptOnHeadChange": false
+            },
+            "threadResolution": {
+              "autoResolve": "objective_only",
+              "enabled": false,
+              "maxThreadsPerRun": 10,
+              "mode": "report_only",
+              "requireAuditComment": true,
+              "requireCurrentReviewRequest": true,
+              "requireNewHeadSinceThread": true,
+              "scope": "looper_authored_only"
+            },
+            "relatedFileGroups": {
+              "enabled": false,
+              "minChangedFiles": 24
+            }
+          },
+          "discovery": {
+            "autoDiscovery": true,
+            "triggers": {
+              "includeDrafts": false,
+              "requireReviewRequest": true,
+              "labels": [],
+              "labelMode": "all"
+            },
+            "specReview": {
+              "includeReviewingLabel": true,
+              "reviewingLabel": "looper:spec-reviewing"
+            }
+          },
+          "skills": {
+            "mode": "extend",
+            "required": [],
+            "optional": []
+          }
+        },
+        "fixer": {
+          "autoDiscovery": true,
+          "triggers": {
+            "includeDrafts": false,
+            "labels": [],
+            "labelMode": "all",
+            "authorFilter": "current_user"
+          },
+          "behavior": {
+            "loop": {
+              "quietPeriodSeconds": 0,
+              "maxPushesPerPR": 3
+            }
+          }
+        },
+        "worker": {
+          "autoDiscovery": true,
+          "triggers": {
+            "labels": [
+              "looper:worker-ready"
+            ],
+            "labelMode": "all",
+            "requireAssigneeCurrentUser": true
+          }
+        }
+      },
+      "projects": [
+        {
+          "id": "alpha",
+          "name": "Alpha",
+          "network": {
+            "mode": "off"
+          },
+          "repoPath": "__TMP__/alpha-repo",
+          "baseBranch": "develop",
+          "webhook": {},
+          "worktreeRoot": "__TMP__/alpha-worktrees"
+        }
+      ],
+      "instructions": {
+        "enabled": true,
+        "maxBytes": 8192
+      },
+      "hitl": {
+        "enabled": false
+      }
+    },
+    "metadata": {
+      "configPath": "__TMP__/configs/env-selected.json",
+      "configFilePresent": true,
+      "toolDetection": {
+        "gitPath": "configured",
+        "ghPath": "configured",
+        "looperPath": "detected",
+        "osascriptPath": "configured"
+      }
+    }
+  }
+}

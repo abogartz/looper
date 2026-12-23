@@ -1,0 +1,23 @@
+name: pr-autofix
+trigger:
+  label: manual
+steps:
+  - id: spec
+    role: planner
+    prompt: prompts/planner.md
+  - id: implement
+    role: worker
+    needs: [spec]
+    prompt: prompts/worker.md
+  - id: review
+    role: reviewer
+    needs: [implement]
+    prompt: prompts/reviewer.md
+  - id: fix
+    role: fixer
+    needs: [review]
+    when:
+      reviewOutcome: changes_requested
+    prompt: prompts/fixer.md
+    repeat: review
+    maxIterations: 3

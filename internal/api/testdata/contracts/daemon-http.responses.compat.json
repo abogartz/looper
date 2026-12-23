@@ -1,0 +1,1249 @@
+{
+  "artifactVersion": 1,
+  "generatedFrom": [
+    "apps/looperd/src/server/index.ts",
+    "apps/looperd/src/server/index.test.ts",
+    "internal/api/testdata/contracts/daemon-http.compat.json"
+  ],
+  "notes": [
+    "This artifact freezes the current /api/v1 success-envelope JSON shapes using the seeded fixture in apps/looperd/src/server/index.test.ts.",
+    "Values normalized as placeholders are environment- or runtime-generated but the surrounding JSON shape is part of the compatibility boundary.",
+    "A route with sameAs intentionally shares the complete frozen response shape of the referenced route."
+  ],
+  "placeholders": {
+    "<tmp-root>": "Temporary fixture root directory used by the test harness.",
+    "<home>": "Current user home directory.",
+    "<uuid>": "Runtime-generated UUID.",
+    "<generated-timestamp>": "Runtime-generated ISO-8601 timestamp.",
+    "<current-target>": "Current looperd build target for the running platform.",
+    "<artifact-name>": "Compiled looperd artifact name for the current target.",
+    "<daemon-executable-path>": "Resolved executable path of the running looperd process."
+  },
+  "routes": [
+    {
+      "id": "healthz.get",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "healthy": true,
+          "startedAt": "2026-04-11T12:00:00.000Z",
+          "storage": {
+            "ok": true,
+            "mode": "sqlite",
+            "dbPath": "<tmp-root>/state/looper.sqlite",
+            "lastUpdatedAt": "<generated-timestamp>",
+            "migration": {
+              "latestAvailableId": "0019_run_agent_snapshot",
+              "latestAppliedId": "0019_run_agent_snapshot",
+              "pendingCount": 0
+            }
+          }
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "status.get",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "service": {
+            "healthy": true,
+            "version": "0.0.0-dev",
+            "build": {
+              "versionSource": "internal/version/version.go",
+              "channel": "dev",
+              "apiVersion": "v1",
+              "minCliForDaemon": null,
+              "minDaemonForCli": null,
+              "gitCommitSha": null,
+              "buildTimestamp": null
+            },
+            "daemonMode": "foreground",
+            "admissionState": "ready",
+            "startedAt": "2026-04-11T12:00:00.000Z",
+            "recovery": {
+              "expiredLocksReleased": 1
+            },
+            "binary": {
+              "name": "looperd",
+              "path": "<daemon-executable-path>",
+              "installDir": "<home>/.looper/bin",
+              "currentTarget": "<current-target>",
+              "artifactName": "<artifact-name>",
+              "supportedTargets": [
+                "darwin-arm64",
+                "linux-amd64",
+                "linux-arm64"
+              ]
+            }
+          },
+          "storage": {
+            "mode": "sqlite",
+            "dbPath": "<tmp-root>/state/looper.sqlite",
+            "schemaVersion": "0019_run_agent_snapshot",
+            "pendingMigrations": [],
+            "healthy": true
+          },
+          "scheduler": {
+            "healthy": true,
+            "queuedItems": 1,
+            "runningItems": 0,
+            "completedItems": 0,
+            "failedItems": 1,
+            "totalRuns": 1,
+            "activeRuns": 1
+          },
+          "agent": {
+            "vendor": "opencode",
+            "nativeResumeEnabled": true,
+            "timeouts": {
+              "planner": {
+                "idleTimeoutSeconds": 600,
+                "maxRuntimeSeconds": 3600
+              },
+              "worker": {
+                "idleTimeoutSeconds": 900,
+                "maxRuntimeSeconds": 10800
+              },
+              "reviewer": {
+                "idleTimeoutSeconds": 600,
+                "maxRuntimeSeconds": 5400
+              },
+              "fixer": {
+                "idleTimeoutSeconds": 600,
+                "maxRuntimeSeconds": 7200
+              }
+            }
+          },
+          "worktreeCleanup": {
+            "enabled": true,
+            "dryRun": false,
+            "lastStatus": "idle",
+            "scanned": 0,
+            "candidates": 0,
+            "cleaned": 0,
+            "skipped": 0,
+            "failed": 0
+          },
+          "webhook": {
+            "enabled": false,
+            "endpointUrl": "http://127.0.0.1:17310/webhook/forward",
+            "fallbackPollIntervalSeconds": 300,
+            "degraded": false,
+            "degradedReasons": [],
+            "configuredForwarders": 0,
+            "runningForwarders": 0
+          },
+          "loops": {
+            "planner": {
+              "queued": 0,
+              "running": 0,
+              "waiting": 0,
+              "paused": 0,
+              "failed": 0,
+              "terminated": 0,
+              "stopped": 0
+            },
+            "reviewer": {
+              "queued": 0,
+              "running": 1,
+              "waiting": 0,
+              "paused": 0,
+              "failed": 0,
+              "terminated": 0,
+              "stopped": 0
+            },
+            "worker": {
+              "queued": 0,
+              "running": 0,
+              "waiting": 0,
+              "paused": 0,
+              "failed": 0,
+              "terminated": 0,
+              "stopped": 0
+            },
+            "fixer": {
+              "queued": 0,
+              "running": 0,
+              "waiting": 0,
+              "paused": 0,
+              "failed": 0,
+              "terminated": 0,
+              "stopped": 0
+            }
+          },
+          "network": {
+            "configured": false,
+            "github": {
+              "numericId": 0
+            },
+            "currentGithub": {
+              "numericId": 0
+            },
+            "cloudReachable": false,
+            "lease": {
+              "name": "",
+              "fencingToken": 0
+            },
+            "routedProjects": 0,
+            "localProjects": 0,
+            "identityDrift": false
+          },
+          "safety": {
+            "allowAutoCommit": true,
+            "allowAutoPush": true,
+            "allowAutoApprove": true,
+            "allowRiskyFixes": false,
+            "fixAllPullRequests": false,
+            "openPrStrategy": "all_done"
+          },
+          "notifications": {
+            "inAppEnabled": true,
+            "osascriptEnabled": true
+          },
+          "providers": [],
+          "tools": {
+            "git": true,
+            "gh": true,
+            "osascript": true
+          }
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "config.get",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "server": {
+            "host": "127.0.0.1",
+            "port": 17310,
+            "authMode": "none"
+          },
+          "storage": {
+            "mode": "sqlite",
+            "dbPath": "<tmp-root>/state/looper.sqlite",
+            "backupDir": "<tmp-root>/backups"
+          },
+          "scheduler": {
+            "pollIntervalSeconds": 30,
+            "maxConcurrentRuns": 3,
+            "retryMaxAttempts": -1,
+            "retryBaseDelayMs": 5000,
+            "slowLaneWarnThresholdMs": 5000,
+            "discoveryCacheTtlSeconds": 30
+          },
+          "webhook": {
+            "enabled": false,
+            "mode": "gh-forward",
+            "listenPort": 0,
+            "publicBaseUrl": "",
+            "fallbackPollIntervalSeconds": 300
+          },
+          "network": {
+            "enrolled": false,
+            "loopernetBaseUrl": "",
+            "nodeName": "",
+            "githubLogin": ""
+          },
+          "agent": {
+            "env": {},
+            "envKeys": [],
+            "nativeResume": {
+              "enabled": true
+            },
+            "params": {},
+            "timeouts": {
+              "fixerIdleTimeoutSeconds": 600,
+              "fixerMaxRuntimeSeconds": 7200,
+              "fixerSeconds": 7200,
+              "plannerIdleTimeoutSeconds": 600,
+              "plannerMaxRuntimeSeconds": 3600,
+              "plannerSeconds": 3600,
+              "reviewerIdleTimeoutSeconds": 600,
+              "reviewerMaxRuntimeSeconds": 5400,
+              "reviewerSeconds": 5400,
+              "workerIdleTimeoutSeconds": 900,
+              "workerMaxRuntimeSeconds": 10800,
+              "workerSeconds": 10800
+            },
+            "vendor": "opencode"
+          },
+          "logging": {
+            "level": "info",
+            "maxSizeMB": 10,
+            "maxFiles": 5
+          },
+          "notifications": {
+            "inApp": true,
+            "osascript": {
+              "enabled": true,
+              "soundForLevels": [
+                "action_required",
+                "failure"
+              ],
+              "throttleWindowSeconds": 60
+            },
+            "webhook": {
+              "enabled": false,
+              "urlEnv": "",
+              "format": "generic",
+              "levels": null,
+              "throttleWindowSeconds": 60
+            }
+          },
+          "disclosure": {
+            "enabled": true,
+            "includeAgent": true,
+            "includeOS": false,
+            "channels": {
+              "gitCommit": true,
+              "pullRequest": true,
+              "issueComment": true,
+              "reviewComment": true,
+              "inlineCommentVisible": true
+            }
+          },
+          "tools": {
+            "gitPath": "/usr/bin/git",
+            "ghPath": "/usr/bin/gh",
+            "osascriptPath": "/usr/bin/osascript"
+          },
+          "daemon": {
+            "mode": "foreground",
+            "restartPolicy": "on-failure",
+            "restartThrottleSeconds": 10,
+            "logDir": "<tmp-root>/logs",
+            "workingDirectory": "<tmp-root>",
+            "environment": {},
+            "worktreeCleanup": {
+              "enabled": true,
+              "interval": "24h",
+              "retentionDays": 7,
+              "maxPerTick": 10,
+              "includeOrphans": false,
+              "dryRun": false
+            }
+          },
+          "package": {
+            "distribution": "github-release",
+            "autoUpgradeEnabled": true,
+            "autoMigrateOnStartup": true,
+            "requireBackupBeforeMigrate": false
+          },
+          "defaults": {
+            "baseBranch": "main",
+            "allowAutoCommit": true,
+            "allowAutoPush": true,
+            "allowAutoApprove": true,
+            "allowAutoMerge": false,
+            "allowRiskyFixes": false,
+            "fixAllPullRequests": false,
+            "openPrStrategy": "all_done",
+            "addSnapshotMode": "async",
+            "loop": {
+              "quietPeriodSeconds": 60
+            }
+          },
+          "instructions": {
+            "enabled": true,
+            "maxBytes": 8192
+          },
+          "hitl": {
+            "enabled": false
+          },
+          "roles": {
+            "coordinator": {
+              "enabled": false,
+              "pollInterval": "5m",
+              "triage": {
+                "triagedLabel": "triaged",
+                "maxIssueAgeDays": 7,
+                "maxPerTick": 5,
+                "disposition": {
+                  "outOfScopeLabel": "wontfix",
+                  "unclearLabel": "needs-info",
+                  "reTriageOnAuthorReply": true
+                }
+              },
+              "dependencies": {
+                "enabled": false,
+                "apiTimeoutSeconds": 10,
+                "apiRetryAttempts": 3
+              },
+              "mergeWatch": {
+                "maxIndeterminateDuration": "15m",
+                "transientRetries": 3
+              },
+              "dispatch": {
+                "mode": "human-gated",
+                "humanGate": {
+                  "slashCommands": [
+                    "/plan",
+                    "/implement"
+                  ],
+                  "allowedUsers": []
+                },
+                "autonomous": {
+                  "delayMinutes": 30,
+                  "holdLabel": "looper:hold"
+                },
+                "assignTo": ""
+              }
+            },
+            "planner": {
+              "autoDiscovery": true,
+              "triggers": {
+                "labels": [
+                  "looper:plan"
+                ],
+                "labelMode": "all",
+                "requireAssigneeCurrentUser": true
+              }
+            },
+            "reviewer": {
+              "autoMerge": {
+                "enabled": false,
+                "requireBranchProtection": true,
+                "scope": "looper-only",
+                "strategy": "squash",
+                "transientRetries": 3
+              },
+              "behavior": {
+                "loop": {
+                  "enabledByDefault": true,
+                  "quietPeriodSeconds": 60,
+                  "minPublishIntervalSeconds": 300,
+                  "maxIterationsPerPR": 20,
+                  "maxIterationsPerHead": 1,
+                  "maxPublishesPerPR": 3,
+                  "maxWallClockSeconds": 0,
+                  "maxConsecutiveFailures": 3,
+                  "maxAgentExecutionsPerPR": 25,
+                  "stopOnApproved": false,
+                  "stopOnReadyLabel": true,
+                  "stopOnIdenticalOutput": true
+                },
+                "retry": {
+                  "enhancedTransientClassification": false,
+                  "extraTransientErrorPatterns": [],
+                  "recoverExistingMatchedFailures": false,
+                  "autoRecoveryMaxAttempts": 3,
+                  "maxDelayMs": 300000
+                },
+                "scope": "changed_ranges",
+                "publishMode": "single_review",
+                "reviewEvents": {
+                  "clean": "APPROVE",
+                  "blocking": "REQUEST_CHANGES"
+                },
+                "detectDuplicateFindings": true,
+                "nativeResume": {
+                  "onHeadChange": false,
+                  "reReviewPromptOnHeadChange": false
+                },
+                "threadResolution": {
+                  "autoResolve": "objective_only",
+                  "enabled": false,
+                  "maxThreadsPerRun": 10,
+                  "mode": "report_only",
+                  "requireAuditComment": true,
+                  "requireCurrentReviewRequest": true,
+                  "requireNewHeadSinceThread": true,
+                  "scope": "looper_authored_only"
+                },
+                "relatedFileGroups": {
+                  "enabled": false,
+                  "minChangedFiles": 24
+                }
+              },
+              "discovery": {
+                "autoDiscovery": true,
+                "triggers": {
+                  "includeDrafts": false,
+                  "requireReviewRequest": true,
+                  "labels": [],
+                  "labelMode": "all"
+                },
+                "specReview": {
+                  "includeReviewingLabel": true,
+                  "reviewingLabel": "looper:spec-reviewing"
+                }
+              },
+              "skills": {
+                "mode": "extend",
+                "required": [],
+                "optional": []
+              }
+            },
+            "fixer": {
+              "autoDiscovery": true,
+              "triggers": {
+                "includeDrafts": false,
+                "labels": [],
+                "labelMode": "all",
+                "authorFilter": "current_user"
+              },
+              "behavior": {
+                "loop": {
+                  "quietPeriodSeconds": 0,
+                  "maxPushesPerPR": 3
+                }
+              }
+            },
+            "worker": {
+              "autoDiscovery": true,
+              "triggers": {
+                "labels": [
+                  "looper:worker-ready"
+                ],
+                "labelMode": "all",
+                "requireAssigneeCurrentUser": true
+              }
+            }
+          },
+          "providers": [],
+          "projects": [],
+          "metadata": {
+            "configPath": "",
+            "format": "",
+            "filePresent": false,
+            "revision": "",
+            "rejectedPaths": [],
+            "fields": {}
+          }
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "config.patch",
+      "status": 200,
+      "sameAs": "config.get"
+    },
+    {
+      "id": "events.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "id": "event_1",
+              "eventType": "loop.created",
+              "projectId": "project_1",
+              "loopId": "loop_1",
+              "runId": null,
+              "entityType": "loop",
+              "entityId": "loop_1",
+              "correlationId": null,
+              "causationId": null,
+              "actorType": "system",
+              "actorId": "looperd",
+              "actorDisplayName": "looperd",
+              "payloadJson": "{\"status\":\"running\"}",
+              "createdAt": "2026-04-11T12:00:00.000Z",
+              "payload": {
+                "status": "running"
+              }
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "events.entity",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "entityType": "loop",
+          "entityId": "loop_1",
+          "items": [
+            {
+              "id": "event_1",
+              "eventType": "loop.created",
+              "projectId": "project_1",
+              "loopId": "loop_1",
+              "runId": null,
+              "entityType": "loop",
+              "entityId": "loop_1",
+              "correlationId": null,
+              "causationId": null,
+              "actorType": "system",
+              "actorId": "looperd",
+              "actorDisplayName": "looperd",
+              "payloadJson": "{\"status\":\"running\"}",
+              "createdAt": "2026-04-11T12:00:00.000Z",
+              "payload": {
+                "status": "running"
+              }
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "pullRequests.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "repo": "acme/looper",
+              "prNumber": 42,
+              "projectId": "project_1",
+              "headSha": "abc123",
+              "baseSha": "base123",
+              "title": "Runtime foundation",
+              "body": "Adds recovery and API",
+              "author": "octocat",
+              "diffRef": null,
+              "checksSummary": "green",
+              "unresolvedThreadCount": 1,
+              "reviewState": "changes_requested",
+              "mergeability": "blocked",
+              "blockingReason": "review",
+              "isDraft": null,
+              "hasConflicts": null,
+              "capturedAt": "2026-04-11T12:00:00.000Z",
+              "reviewer": "running",
+              "fixer": null
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "pullRequests.detail",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "repo": "acme/looper",
+          "prNumber": 42,
+          "projectId": "project_1",
+          "headSha": "abc123",
+          "baseSha": "base123",
+          "title": "Runtime foundation",
+          "body": "Adds recovery and API",
+          "author": "octocat",
+          "diffRef": null,
+          "checksSummary": "green",
+          "unresolvedThreadCount": 1,
+          "reviewState": "changes_requested",
+          "mergeability": "blocked",
+          "blockingReason": "review",
+          "isDraft": null,
+          "hasConflicts": null,
+          "capturedAt": "2026-04-11T12:00:00.000Z",
+          "reviewer": "running",
+          "fixer": null
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "pullRequests.status",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "repo": "acme/looper",
+          "prNumber": 42,
+          "reviewState": "changes_requested",
+          "checksSummary": "green",
+          "unresolvedThreadCount": 1,
+          "capturedAt": "2026-04-11T12:00:00.000Z",
+          "reviewer": "running",
+          "fixer": null,
+          "loopStatus": {
+            "loops": [
+              "running"
+            ],
+            "latestRunStatus": "running",
+            "runningRunCount": 1
+          }
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loops.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "id": "loop_1",
+              "seq": 1,
+              "projectId": "project_1",
+              "type": "reviewer",
+              "targetType": "pull_request",
+              "targetId": "pr:acme/looper:42",
+              "repo": "acme/looper",
+              "prNumber": 42,
+              "status": "running",
+              "displayStatus": "manual_intervention",
+              "configJson": null,
+              "metadataJson": null,
+              "lastRunAt": "2026-04-11T12:00:00.000Z",
+              "nextRunAt": "2026-04-11T12:00:00.000Z",
+              "createdAt": "2026-04-11T12:00:00.000Z",
+              "updatedAt": "2026-04-11T12:00:00.000Z",
+              "attempts": 1,
+              "maxAttempts": 3,
+              "lastFailureKind": "manual_intervention",
+              "lastFailureReason": "dirty worker worktree"
+            }
+          ],
+          "total": 1,
+          "offset": 0
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loops.create",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "<uuid>",
+          "seq": 2,
+          "projectId": "project_1",
+          "type": "worker",
+          "targetType": "project",
+          "targetId": "project:project_1",
+          "repo": null,
+          "prNumber": null,
+          "status": "queued",
+          "configJson": null,
+          "metadataJson": null,
+          "lastRunAt": null,
+          "nextRunAt": "<generated-timestamp>",
+          "createdAt": "<generated-timestamp>",
+          "updatedAt": "<generated-timestamp>"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.detail",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "loop_1",
+          "seq": 1,
+          "projectId": "project_1",
+          "type": "reviewer",
+          "targetType": "pull_request",
+          "targetId": "pr:acme/looper:42",
+          "repo": "acme/looper",
+          "prNumber": 42,
+          "status": "running",
+          "displayStatus": "manual_intervention",
+          "configJson": null,
+          "metadataJson": null,
+          "lastRunAt": "2026-04-11T12:00:00.000Z",
+          "nextRunAt": "2026-04-11T12:00:00.000Z",
+          "createdAt": "2026-04-11T12:00:00.000Z",
+          "updatedAt": "2026-04-11T12:00:00.000Z",
+          "attempts": 1,
+          "maxAttempts": 3,
+          "lastFailureKind": "manual_intervention",
+          "lastFailureReason": "dirty worker worktree"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.logs",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "seq": 1,
+          "loopId": "loop_1",
+          "loopType": "reviewer",
+          "loopStatus": "running",
+          "run": {
+            "runId": "run_1",
+            "status": "running",
+            "currentStep": "review",
+            "startedAt": "2026-04-11T12:00:00.000Z",
+            "endedAt": null,
+            "summary": null,
+            "errorMessage": null
+          },
+          "agent": null
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.logs.follow",
+      "status": 200,
+      "contentType": "text/event-stream",
+      "notes": [
+        "GET /api/v1/loops/{id}/logs?follow=1 returns text/event-stream (not a JSON envelope).",
+        "Wire format: event: <name>\\ndata: <json>\\n\\n",
+        "Event order: snapshot (once), zero or more chunk, optional end then close.",
+        "snapshot data shape matches loop.logs body.data.",
+        "chunk data shape: { content: string, runId?, currentStep?, executionId?, vendor?, pid?, status? }.",
+        "end data shape: { reason?: string } (e.g. run_completed)."
+      ],
+      "events": {
+        "snapshot": {
+          "event": "snapshot",
+          "data": {
+            "seq": 1,
+            "loopId": "loop_1",
+            "loopType": "reviewer",
+            "loopStatus": "running",
+            "run": {
+              "runId": "run_1",
+              "status": "running",
+              "currentStep": "review",
+              "startedAt": "2026-04-11T12:00:00.000Z",
+              "endedAt": null,
+              "summary": null,
+              "errorMessage": null
+            },
+            "agent": null
+          }
+        },
+        "chunk": {
+          "event": "chunk",
+          "data": {
+            "content": "appended log text",
+            "runId": "run_1",
+            "currentStep": "review",
+            "executionId": "exec_1",
+            "vendor": "opencode",
+            "pid": 12345,
+            "status": "running"
+          }
+        },
+        "end": {
+          "event": "end",
+          "data": {
+            "reason": "run_completed"
+          }
+        }
+      }
+    },
+    {
+      "id": "loop.start",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "loop_1",
+          "seq": 1,
+          "projectId": "project_1",
+          "type": "reviewer",
+          "targetType": "pull_request",
+          "targetId": "pr:acme/looper:42",
+          "repo": "acme/looper",
+          "prNumber": 42,
+          "status": "running",
+          "configJson": null,
+          "metadataJson": null,
+          "lastRunAt": "2026-04-11T12:00:00.000Z",
+          "nextRunAt": "<generated-timestamp>",
+          "createdAt": "2026-04-11T12:00:00.000Z",
+          "updatedAt": "<generated-timestamp>"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.pause",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "loop_1",
+          "seq": 1,
+          "projectId": "project_1",
+          "type": "reviewer",
+          "targetType": "pull_request",
+          "targetId": "pr:acme/looper:42",
+          "repo": "acme/looper",
+          "prNumber": 42,
+          "status": "paused",
+          "configJson": null,
+          "metadataJson": null,
+          "lastRunAt": "2026-04-11T12:00:00.000Z",
+          "nextRunAt": null,
+          "createdAt": "2026-04-11T12:00:00.000Z",
+          "updatedAt": "<generated-timestamp>"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.retry",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "loop": {
+            "id": "loop_1",
+            "seq": 1,
+            "projectId": "project_1",
+            "type": "reviewer",
+            "targetType": "pull_request",
+            "targetId": "pr:acme/looper:42",
+            "repo": "acme/looper",
+            "prNumber": 42,
+            "status": "queued",
+            "configJson": null,
+            "metadataJson": null,
+            "lastRunAt": "2026-04-11T12:00:00.000Z",
+            "nextRunAt": "<generated-timestamp>",
+            "createdAt": "2026-04-11T12:00:00.000Z",
+            "updatedAt": "<generated-timestamp>"
+          },
+          "queueItemId": "<uuid>",
+          "mode": "auto",
+          "resetAttempts": true,
+          "discardWorktreeChanges": false,
+          "clearUnusableWorktreePath": false
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.takeover",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "loopId": "loop_1",
+          "vendor": "codex",
+          "sessionId": "session_fixture_1",
+          "worktreePath": "/tmp/worktrees/loop_1",
+          "supported": true,
+          "resumeCommand": "cd /tmp/worktrees/loop_1 && codex resume session_fixture_1"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "loop.handback",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "loop": {
+            "id": "loop_1",
+            "seq": 1,
+            "projectId": "project_1",
+            "type": "reviewer",
+            "targetType": "pull_request",
+            "targetId": "pr:acme/looper:42",
+            "repo": "acme/looper",
+            "prNumber": 42,
+            "status": "queued",
+            "configJson": null,
+            "metadataJson": null,
+            "lastRunAt": "2026-04-11T12:00:00.000Z",
+            "nextRunAt": "<generated-timestamp>",
+            "createdAt": "2026-04-11T12:00:00.000Z",
+            "updatedAt": "<generated-timestamp>"
+          },
+          "queueItemId": "<uuid>",
+          "mode": "auto",
+          "resetAttempts": true,
+          "discardWorktreeChanges": false,
+          "clearUnusableWorktreePath": false
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "workers.create",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "<uuid>",
+          "seq": 3,
+          "projectId": "project_1",
+          "type": "worker",
+          "targetType": "project",
+          "targetId": "project:project_1",
+          "repo": "acme/looper",
+          "prNumber": null,
+          "status": "queued",
+          "configJson": null,
+          "metadataJson": "{\"worker\":{\"title\":\"Wire runtime\",\"prompt\":\"Wire runtime\",\"specPath\":null,\"repo\":\"acme/looper\",\"baseBranch\":\"main\"}}",
+          "lastRunAt": null,
+          "nextRunAt": null,
+          "createdAt": "<generated-timestamp>",
+          "updatedAt": "<generated-timestamp>",
+          "title": "Wire runtime",
+          "prompt": "Wire runtime",
+          "specPath": null,
+          "baseBranch": "main"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "planners.create",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "<uuid>",
+          "seq": 4,
+          "projectId": "project_1",
+          "type": "planner",
+          "targetType": "issue",
+          "targetId": "issue:acme/looper:77",
+          "repo": "acme/looper",
+          "prNumber": null,
+          "status": "running",
+          "configJson": null,
+          "metadataJson": "{\"issueNumber\":77,\"manual\":true}",
+          "lastRunAt": null,
+          "nextRunAt": "<generated-timestamp>",
+          "createdAt": "<generated-timestamp>",
+          "updatedAt": "<generated-timestamp>",
+          "issueNumber": 77
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "projects.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "id": "project_1",
+              "name": "Looper",
+              "repoPath": "/tmp/looper",
+              "baseBranch": "main",
+              "archived": false,
+              "provider": "github",
+              "repo": "acme/looper",
+              "worktreeRoot": null,
+              "createdAt": "2026-04-11T12:00:00.000Z",
+              "updatedAt": "2026-04-11T12:00:00.000Z"
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "projects.create",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "id": "looper",
+          "name": "Looper",
+          "repoPath": "/tmp/repos/looper",
+          "baseBranch": "main",
+          "archived": false,
+          "provider": "github",
+          "repo": "nexu-io/looper",
+          "worktreeRoot": null,
+          "createdAt": "2026-04-11T12:00:00.000Z",
+          "updatedAt": "2026-04-11T12:00:00.000Z",
+          "discoveredPullRequests": 1,
+          "discoveredWorktrees": 2,
+          "pendingSnapshots": 0,
+          "capturedSnapshots": 1,
+          "warnings": []
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "runs.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "id": "run_1",
+              "loopId": "loop_1",
+              "status": "running",
+              "currentStep": "review",
+              "lastCompletedStep": "snapshot",
+              "checkpointJson": null,
+              "summary": null,
+              "errorMessage": null,
+              "startedAt": "2026-04-11T12:00:00.000Z",
+              "lastHeartbeatAt": "2026-04-11T12:00:00.000Z",
+              "endedAt": null,
+              "createdAt": "2026-04-11T12:00:00.000Z",
+              "updatedAt": "2026-04-11T12:00:00.000Z"
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "run.logs",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "seq": 1,
+          "loopId": "loop_1",
+          "loopType": "reviewer",
+          "loopStatus": "running",
+          "run": {
+            "runId": "run_1",
+            "status": "running",
+            "currentStep": "review",
+            "startedAt": "2026-04-11T12:00:00.000Z",
+            "endedAt": null,
+            "summary": null,
+            "errorMessage": null
+          },
+          "agent": null
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "runs.active.list",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "items": [
+            {
+              "seq": 1,
+              "runId": "run_1",
+              "loopId": "loop_1",
+              "projectId": "project_1",
+              "type": "reviewer",
+              "status": "running",
+              "loopStatus": "running",
+              "displayStatus": "running",
+              "currentStep": "review",
+              "startedAt": "2026-04-11T12:00:00.000Z",
+              "target": {
+                "type": "pull_request",
+                "repo": "acme/looper",
+                "prNumber": 42,
+                "label": "acme/looper#42"
+              },
+              "agent": null,
+              "worktree": null
+            },
+            {
+              "seq": 3,
+              "runId": null,
+              "loopId": "<uuid>",
+              "projectId": "project_1",
+              "type": "worker",
+              "status": "queued",
+              "loopStatus": "queued",
+              "displayStatus": "queued",
+              "attempts": 0,
+              "maxAttempts": 3,
+              "currentStep": null,
+              "startedAt": "<generated-timestamp>",
+              "target": {
+                "type": "project",
+                "projectId": "project_1",
+                "label": "Looper"
+              },
+              "agent": null,
+              "worktree": null
+            }
+          ]
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "runs.active.detail",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "seq": 1,
+          "runId": "run_1",
+          "loopId": "loop_1",
+          "projectId": "project_1",
+          "type": "reviewer",
+          "status": "running",
+          "loopStatus": "running",
+          "displayStatus": "running",
+          "currentStep": "review",
+          "startedAt": "2026-04-11T12:00:00.000Z",
+          "target": {
+            "type": "pull_request",
+            "repo": "acme/looper",
+            "prNumber": 42,
+            "label": "acme/looper#42"
+          },
+          "agent": null,
+          "worktree": null
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "runs.active.stop",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "stopped": true,
+          "loopId": "loop_1"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "dashboard.bootstrap.code",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "code": "<bootstrap-code>",
+          "expiresAt": "<generated-timestamp>"
+        },
+        "requestId": "fixture-request-id"
+      }
+    },
+    {
+      "id": "dashboard.bootstrap.exchange",
+      "status": 200,
+      "body": {
+        "ok": true,
+        "data": {
+          "token": "<local-token>"
+        },
+        "requestId": "fixture-request-id"
+      }
+    }
+  ]
+}

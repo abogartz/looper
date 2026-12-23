@@ -1,0 +1,22 @@
+workflows:
+  wm-external:
+    steps:
+      - external-contributor-review
+  ticket:
+    steps:
+      - triage
+      - architect
+      - fixer
+      - arch-check
+      - reviewer
+scenarios:
+  - name: wm-external-pr
+    when:
+      kind: pr
+      author: WhollyMindless
+      prs: [1, 2, 3]
+    workflow: wm-external
+  - name: ticket
+    when:
+      kind: ticket
+    workflow: ticket

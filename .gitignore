@@ -1,0 +1,11 @@
+# Build output
+dist/
+
+# Node
+node_modules/
+web/dashboard/dist/
+
+# Runtime artifacts (live state lives in ~/.looper/)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
