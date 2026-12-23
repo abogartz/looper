@@ -1773,8 +1773,12 @@ func (r *Runner) runPlanStep(input stepInput) (workerCheckpoint, error) {
 	if err != nil {
 		return checkpoint, err
 	}
+	// Plan items surface in the PR body summary, so they must stay short
+	// titles/references — never embed the step prompt here. (It leaked
+	// verbatim into PR bodies: the prompt-dump item was built before
+	// hydration replaced work.Prompt, so the body-side filter comparing
+	// against the hydrated prompt missed it.)
 	items := compactStrings([]string{
-		prefixIfPresent("Implement: ", work.Prompt),
 		prefixIfPresent("Follow spec: ", work.SpecPath),
 	})
 	if len(items) == 0 {
