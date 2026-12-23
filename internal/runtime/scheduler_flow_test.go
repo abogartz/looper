@@ -400,6 +400,53 @@ func (f fakeFlowIssueViewer) ViewIssue(_ context.Context, _ githubinfra.ViewIssu
 	return githubinfra.IssueDetail{Labels: f.labels}, nil
 }
 
+func TestLinkedIssueNumberFromPRBody(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int64
+	}{
+		{name: "issue url trailer", body: "Some fix.\n\nIssue URL: https://github.com/acme/scratch/issues/9\nCloses #9", want: 9},
+		{name: "cross-repo url ignored", body: "Issue URL: https://github.com/other/repo/issues/9", want: 0},
+		{name: "closing keyword", body: "Fixes the guard.\n\nCloses #12", want: 12},
+		{name: "closing keyword with colon", body: "Resolves: #7", want: 7},
+		{name: "no links", body: "Just prose.", want: 0},
+	}
+	for _, tc := range cases {
+		if got := linkedIssueNumberFromPRBody(tc.body, "acme/scratch"); got != tc.want {
+			t.Errorf("%s: linkedIssueNumberFromPRBody() = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestTrustedPRSeverity pins the PR-flow severity precedence: the PR's own
+// label wins, a conflicting/invalid label falls through to the linked
+// ticket's label, and nothing resolvable freezes empty (the flow's
+// modelBySeverity default then applies — review never skips on severity).
+func TestTrustedPRSeverity(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		pr     githubinfra.PullRequestSummary
+		viewer flowIssueViewer
+		want   string
+	}{
+		{name: "pr label wins over ticket", pr: githubinfra.PullRequestSummary{Labels: []string{"severity:high"}, Body: "Closes #12"}, viewer: fakeFlowIssueViewer{labels: []string{"severity:low"}}, want: "high"},
+		{name: "conflicting pr labels fall through to ticket", pr: githubinfra.PullRequestSummary{Labels: []string{"severity:low", "severity:high"}, Body: "Closes #12"}, viewer: fakeFlowIssueViewer{labels: []string{"severity:medium"}}, want: "medium"},
+		{name: "issue url reads ticket label", pr: githubinfra.PullRequestSummary{Body: "Issue URL: https://github.com/acme/scratch/issues/9"}, viewer: fakeFlowIssueViewer{labels: []string{"severity:critical"}}, want: "critical"},
+		{name: "cross-repo url ignored", pr: githubinfra.PullRequestSummary{Body: "Issue URL: https://github.com/other/repo/issues/9"}, viewer: fakeFlowIssueViewer{labels: []string{"severity:low"}}, want: ""},
+		{name: "nothing to resolve", pr: githubinfra.PullRequestSummary{}, viewer: nil, want: ""},
+		{name: "ticket without severity label stays empty", pr: githubinfra.PullRequestSummary{Body: "Closes #3"}, viewer: fakeFlowIssueViewer{labels: []string{"bug"}}, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := trustedPRSeverity(ctx, tc.viewer, "/cwd", "acme/scratch", tc.pr); got != tc.want {
+				t.Errorf("trustedPRSeverity() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestTriageOutcomeAfterStep covers the lane read-back after triage:
 // spec:incomplete stops the flow; a missing severity adopts the label
 // triage added; a severity stored at creation is never overridden.
@@ -472,7 +519,7 @@ func TestDiscoverTrustedPRFlowsForDocument(t *testing.T) {
 	}
 	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
 		{Number: 30, Title: "feat(calc): add divide", Author: "WhollyMindless", State: "OPEN", HeadSHA: "abc123"},
-		{Number: 31, Title: "fix(calc): zero guard", Author: "abogartz", State: "OPEN", HeadSHA: "def456"},
+		{Number: 31, Title: "fix(calc): zero guard", Author: "abogartz", State: "OPEN", HeadSHA: "def456", Labels: []string{"severity:high"}},
 		{Number: 32, Title: "random PR", Author: "randomuser", State: "OPEN", HeadSHA: "ghi789"},
 		{Number: 33, Title: "draft PR", Author: "WhollyMindless", State: "OPEN", IsDraft: true, HeadSHA: "jkl000"},
 	}}
@@ -500,6 +547,16 @@ func TestDiscoverTrustedPRFlowsForDocument(t *testing.T) {
 	}
 	if wrapper.PRNumber != 30 || wrapper.HeadSHA != "abc123" || wrapper.IssueTitle != "feat(calc): add divide" {
 		t.Errorf("wrapper = {pr:%d head:%q title:%q}, want {pr:30 head:abc123 title:feat(calc): add divide}", wrapper.PRNumber, wrapper.HeadSHA, wrapper.IssueTitle)
+	}
+	if wrapper.Severity != "" {
+		t.Errorf("PR 30 without severity labels should freeze empty severity, got %q", wrapper.Severity)
+	}
+	secondWrapper := flow.Wrapper{}
+	if err := json.Unmarshal([]byte(*created[1].ConfigJSON), &secondWrapper); err != nil {
+		t.Fatalf("json.Unmarshal(second wrapper) error = %v", err)
+	}
+	if secondWrapper.Severity != "high" {
+		t.Errorf("PR 31 with severity:high label froze %q, want high", secondWrapper.Severity)
 	}
 
 	createdAgain, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)

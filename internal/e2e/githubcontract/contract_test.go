@@ -77,7 +77,7 @@ func TestInvariantGatewayUsesSupportedGHJSONFields(t *testing.T) {
 	invocations := readInvocationsForContract(t, fakeGH.InvocationLog)
 	assertInvocationHasJSONFields(t, invocations, "issue", "list", []string{"number", "title", "body", "url", "state", "updatedAt", "author", "assignees", "labels"})
 	assertInvocationMissingJSONField(t, invocations, "issue", "list", "authorAssociation")
-	assertInvocationHasJSONFields(t, invocations, "pr", "list", []string{"number", "title", "url", "state", "updatedAt", "isDraft", "reviewDecision", "labels", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "reviews", "mergeStateStatus"})
+	assertInvocationHasJSONFields(t, invocations, "pr", "list", []string{"number", "title", "url", "state", "updatedAt", "isDraft", "reviewDecision", "labels", "body", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "reviews", "mergeStateStatus"})
 	assertInvocationMissingJSONField(t, invocations, "pr", "list", "authorAssociation")
 	assertInvocationContains(t, invocations, []string{"api", "repos/acme/looper/issues/7"})
 	assertInvocationContains(t, invocations, []string{"api", "graphql"})

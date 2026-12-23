@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -894,6 +895,10 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 		}
 	}
 	nowISO := flowNowISO(input)
+	var issueViewer flowIssueViewer
+	if input.GitHubGateway != nil {
+		issueViewer = input.GitHubGateway
+	}
 	var created []storage.LoopRecord
 	for _, pr := range prs {
 		if pr.Number <= 0 || pr.IsDraft {
@@ -910,7 +915,8 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 		if trustedPRFlowExists(existingByTarget[targetID], head) {
 			continue
 		}
-		record, createErr := createTrustedPRFlowLoop(ctx, input, project, repo, targetID, pr, document, dir, nowISO)
+		severity := trustedPRSeverity(ctx, issueViewer, project.RepoPath, repo, pr)
+		record, createErr := createTrustedPRFlowLoop(ctx, input, project, repo, targetID, pr, document, dir, severity, nowISO)
 		if createErr != nil {
 			return created, createErr
 		}
@@ -918,6 +924,51 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 		existingByTarget[targetID] = append(existingByTarget[targetID], record)
 	}
 	return created, nil
+}
+
+var prIssueURLRepoRE = regexp.MustCompile(`github\.com/([^/\s]+/[^/\s]+)/issues/(\d+)`)
+var prClosingKeywordRE = regexp.MustCompile(`(?im)^\s*(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)`)
+
+// linkedIssueNumberFromPRBody extracts the issue a PR closes: the Issue URL
+// trailer when it points at this repo, else the first closing keyword
+// (same-repo by GitHub semantics). 0 when the body links nothing.
+func linkedIssueNumberFromPRBody(body, repo string) int64 {
+	if m := prIssueURLRepoRE.FindStringSubmatch(body); m != nil && strings.EqualFold(m[1], repo) {
+		if n, err := strconv.ParseInt(m[2], 10, 64); err == nil {
+			return n
+		}
+	}
+	if m := prClosingKeywordRE.FindStringSubmatch(body); m != nil {
+		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// trustedPRSeverity resolves the effort severity for a PR-triggered flow at
+// creation: the PR's own severity label wins; else the label of the issue
+// the PR closes; else empty so the flow's modelBySeverity default applies.
+// A bad or conflicting label never skips or upgrades review by itself —
+// resolution just falls through. The result freezes on the wrapper, so a
+// later label edit changes depth only on the next head's fresh flow.
+func trustedPRSeverity(ctx context.Context, viewer flowIssueViewer, cwd, repo string, pr githubinfra.PullRequestSummary) string {
+	if len(pr.Labels) > 0 {
+		if sev, err := workflow.ResolveSeverity(workflow.Event{Kind: "ticket", Labels: workflow.LabelList(pr.Labels)}); err == nil && sev != "" {
+			return sev
+		}
+	}
+	if viewer == nil {
+		return ""
+	}
+	if number := linkedIssueNumberFromPRBody(pr.Body, repo); number > 0 {
+		if detail, err := viewer.ViewIssue(ctx, githubinfra.ViewIssueInput{Repo: repo, IssueNumber: number, CWD: cwd}); err == nil {
+			if sev, err := workflow.ResolveSeverity(workflow.Event{Kind: "ticket", Labels: workflow.LabelList(detail.Labels)}); err == nil {
+				return sev
+			}
+		}
+	}
+	return ""
 }
 
 func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
@@ -949,16 +1000,16 @@ func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
 	return false
 }
 
-func createTrustedPRFlowLoop(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, targetID string, pr githubinfra.PullRequestSummary, document flow.Flow, dir, nowISO string) (storage.LoopRecord, error) {
+func createTrustedPRFlowLoop(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, targetID string, pr githubinfra.PullRequestSummary, document flow.Flow, dir, severity, nowISO string) (storage.LoopRecord, error) {
 	seq, err := input.Repos.Loops.AllocateSeq(ctx)
 	if err != nil {
 		return storage.LoopRecord{}, err
 	}
-	metadata, err := json.Marshal(map[string]any{"flow": document.Name, "trigger": "prAuthor", "author": pr.Author, "prNumber": pr.Number, "headSha": pr.HeadSHA, "manual": false, "triggeredBy": "pr-discovery"})
+	metadata, err := json.Marshal(map[string]any{"flow": document.Name, "trigger": "prAuthor", "author": pr.Author, "prNumber": pr.Number, "headSha": pr.HeadSHA, "severity": severity, "manual": false, "triggeredBy": "pr-discovery"})
 	if err != nil {
 		return storage.LoopRecord{}, err
 	}
-	configBytes, err := json.Marshal(flowWrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir, PRNumber: pr.Number, IssueTitle: pr.Title, HeadSHA: pr.HeadSHA})
+	configBytes, err := json.Marshal(flowWrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir, PRNumber: pr.Number, IssueTitle: pr.Title, HeadSHA: pr.HeadSHA, Severity: severity})
 	if err != nil {
 		return storage.LoopRecord{}, err
 	}

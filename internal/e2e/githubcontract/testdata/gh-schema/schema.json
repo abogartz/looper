@@ -20,6 +20,7 @@
       "isDraft",
       "reviewDecision",
       "labels",
+      "body",
       "headRefName",
       "baseRefName",
       "headRefOid",

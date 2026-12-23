@@ -34,7 +34,7 @@ const (
 )
 
 var (
-	prListJSONFields          = []string{"number", "title", "url", "state", "updatedAt", "isDraft", "reviewDecision", "labels", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "reviews", "mergeStateStatus"}
+	prListJSONFields          = []string{"number", "title", "url", "state", "updatedAt", "isDraft", "reviewDecision", "labels", "body", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "reviews", "mergeStateStatus"}
 	prDiscoveryListJSONFields = []string{"number", "title", "url", "state", "updatedAt", "isDraft", "reviewDecision", "labels", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "mergeStateStatus"}
 	prViewMetadataJSONFields  = []string{"number", "title", "body", "url", "state", "createdAt", "updatedAt", "closedAt", "isDraft", "reviewDecision", "labels", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "mergeStateStatus"}
 	prViewFixerJSONFields     = []string{"number", "title", "body", "url", "state", "createdAt", "updatedAt", "closedAt", "isDraft", "reviewDecision", "labels", "headRefName", "baseRefName", "headRefOid", "baseRefOid", "author", "reviewRequests", "statusCheckRollup", "mergeStateStatus"}
@@ -106,6 +106,7 @@ type discoveryIssueListCacheEntry struct {
 type PullRequestSummary struct {
 	Number             int64
 	Title              string
+	Body               string
 	URL                string
 	State              string
 	UpdatedAt          string
@@ -827,6 +828,7 @@ func (g *Gateway) listOpenPullRequestsWithFields(ctx context.Context, input List
 		out = append(out, PullRequestSummary{
 			Number:             asInt64(row["number"]),
 			Title:              asString(row["title"]),
+			Body:               asString(row["body"]),
 			URL:                asString(row["url"]),
 			State:              asString(row["state"]),
 			UpdatedAt:          asString(row["updatedAt"]),
