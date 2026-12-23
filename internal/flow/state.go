@@ -1,6 +1,9 @@
 package flow
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Step and review outcomes recorded on a flow state.
 const (
@@ -9,7 +12,15 @@ const (
 	OutcomeFailed           = "failed"
 	OutcomeApproved         = "approved"
 	OutcomeChangesRequested = "changes_requested"
-	defaultMaxIterations    = 3
+	// OutcomeStopped ends the flow without running dependents: triage
+	// marked the ticket spec:incomplete (no actionable acceptance
+	// criterion), so there is nothing for later steps to work on.
+	OutcomeStopped = "stopped"
+	// OutcomeNotReproduced ends the flow at the implement step: the worker
+	// reproduced first, the bug did not reproduce, and it stopped with a
+	// report on the ticket instead of changing code.
+	OutcomeNotReproduced = "not_reproduced"
+	defaultMaxIterations = 3
 )
 
 // State is the durable position of one flow loop. It is stored as JSON in
@@ -32,6 +43,38 @@ type State struct {
 type Observation struct {
 	// ReviewOutcome is the outcome of the most recent completed review.
 	ReviewOutcome string
+	// Severity is the ticket severity resolved when the flow started.
+	Severity string
+}
+
+// severityRanks orders ticket severities for `when.minSeverity` gates:
+// low < medium < high < critical.
+var severityRanks = map[string]int{
+	"low":      1,
+	"medium":   2,
+	"high":     3,
+	"critical": 4,
+}
+
+// SeverityRank returns the rank of a severity label ("low".."critical"),
+// case-insensitively. The boolean is false for missing or unknown values.
+func SeverityRank(severity string) (int, bool) {
+	rank, ok := severityRanks[strings.ToLower(strings.TrimSpace(severity))]
+	return rank, ok
+}
+
+// severityAtLeast reports whether actual ranks at or above minimum. A
+// missing or unknown actual severity never satisfies the gate.
+func severityAtLeast(actual, minimum string) bool {
+	actualRank, ok := SeverityRank(actual)
+	if !ok {
+		return false
+	}
+	minimumRank, ok := SeverityRank(minimum)
+	if !ok {
+		return false
+	}
+	return actualRank >= minimumRank
 }
 
 // InitialState returns the state that starts a flow: nothing completed,
@@ -149,6 +192,14 @@ func FinishStep(f Flow, st State, step Step, outcome string) State {
 // when it ended with changes outstanding (repeats exhausted), completed
 // otherwise.
 func FinalOutcome(f Flow, st State) string {
+	for _, outcome := range st.Completed {
+		if outcome == OutcomeStopped {
+			return OutcomeStopped
+		}
+		if outcome == OutcomeNotReproduced {
+			return OutcomeNotReproduced
+		}
+	}
 	switch st.LastReview {
 	case OutcomeApproved:
 		return OutcomeApproved
@@ -172,7 +223,7 @@ func reverseRepeatTarget(f Flow, target string) string {
 func needsSatisfied(f Flow, st State, step Step) bool {
 	for _, need := range step.Needs {
 		outcome, done := st.Completed[need]
-		if !done || outcome == OutcomeFailed {
+		if !done || outcome == OutcomeFailed || outcome == OutcomeStopped || outcome == OutcomeNotReproduced {
 			return false
 		}
 	}
@@ -183,15 +234,14 @@ func whenPasses(step Step, obs Observation) bool {
 	if step.When == nil {
 		return true
 	}
-	switch step.When.ReviewOutcome {
-	case "":
-		return true
-	case OutcomeApproved:
-		return obs.ReviewOutcome == OutcomeApproved
-	case OutcomeChangesRequested:
-		return obs.ReviewOutcome == OutcomeChangesRequested
+	// Conditions are conjunctive: every declared condition must pass.
+	if step.When.ReviewOutcome != "" && obs.ReviewOutcome != step.When.ReviewOutcome {
+		return false
 	}
-	return false
+	if strings.TrimSpace(step.When.MinSeverity) != "" && !severityAtLeast(obs.Severity, step.When.MinSeverity) {
+		return false
+	}
+	return true
 }
 
 func maxIterationsFor(step Step) int {

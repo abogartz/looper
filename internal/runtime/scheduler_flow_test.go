@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nexu-io/looper/internal/flow"
+	githubinfra "github.com/nexu-io/looper/internal/infra/github"
 	"github.com/nexu-io/looper/internal/storage"
 )
 
@@ -263,5 +264,185 @@ func TestFlowLaneStepModelOverride(t *testing.T) {
 				t.Errorf("payload model = %q, want %q", got, tc.wantModel)
 			}
 		})
+	}
+}
+
+type fakeFlowIssueLister struct {
+	issues    []githubinfra.IssueSummary
+	removed   []githubinfra.IssueLabelsInput
+	lastInput githubinfra.ListOpenIssuesInput
+}
+
+func (f *fakeFlowIssueLister) ListOpenIssues(_ context.Context, input githubinfra.ListOpenIssuesInput) ([]githubinfra.IssueSummary, error) {
+	f.lastInput = input
+	var out []githubinfra.IssueSummary
+	for _, issue := range f.issues {
+		for _, label := range issue.Labels {
+			if label == input.Label {
+				out = append(out, issue)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeFlowIssueLister) RemoveIssueLabels(_ context.Context, input githubinfra.IssueLabelsInput) error {
+	f.removed = append(f.removed, input)
+	for i := range f.issues {
+		if f.issues[i].Number != input.IssueNumber {
+			continue
+		}
+		var kept []string
+		for _, label := range f.issues[i].Labels {
+			remove := false
+			for _, drop := range input.Labels {
+				if label == drop {
+					remove = true
+					break
+				}
+			}
+			if !remove {
+				kept = append(kept, label)
+			}
+		}
+		f.issues[i].Labels = kept
+	}
+	return nil
+}
+
+// TestFlowDiscoveryStartsReadyIssuesWithoutAssignee covers the looper:ready
+// starter: an unassigned severity:medium issue gets a flow loop carrying the
+// resolved severity and loses the trigger label; a missing-severity issue
+// still starts (triage assigns severity during the run, stored empty for
+// now); an unknown-severity issue is skipped with no loop created.
+func TestFlowDiscoveryStartsReadyIssuesWithoutAssignee(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	if err := os.WriteFile(filepath.Join(f.dir, "prompts", "architect.md"), []byte("architect prompt"), 0o644); err != nil {
+		t.Fatalf("WriteFile(architect prompt) error = %v", err)
+	}
+	doc := flow.Flow{
+		Name:    "pr-autofix",
+		Trigger: flow.Trigger{Label: "looper:ready"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "spec", Role: "planner", Prompt: "prompts/planner.md"},
+			{ID: "architect", Role: "planner", Prompt: "prompts/architect.md", Needs: []string{"spec"}, When: &flow.When{MinSeverity: "medium"}},
+			{ID: "implement", Role: "worker", Prompt: "prompts/worker.md", Needs: []string{"spec", "architect"}},
+		},
+	}
+	lister := &fakeFlowIssueLister{issues: []githubinfra.IssueSummary{
+		{Number: 12, Title: "ready medium", Labels: []string{"looper:ready", "severity:medium"}, UpdatedAt: "2026-12-23T11:00:00Z"},
+		{Number: 13, Title: "ready no severity", Labels: []string{"looper:ready"}, UpdatedAt: "2026-12-23T11:00:00Z"},
+		{Number: 14, Title: "ready bad severity", Labels: []string{"looper:ready", "severity:banana"}, UpdatedAt: "2026-12-23T11:00:00Z"},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC) },
+	}
+	created, err := discoverReadyFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverReadyFlowsForDocument() error = %v", err)
+	}
+	if lister.lastInput.Label != "looper:ready" || lister.lastInput.Assignee != "" {
+		t.Errorf("list input = %#v, want label looper:ready with no assignee filter", lister.lastInput)
+	}
+	if len(created) != 2 {
+		t.Fatalf("discoverReadyFlowsForDocument() created %d loops, want 2 (medium issue + missing-severity issue)", len(created))
+	}
+	record := created[0]
+	if record.Type != "flow" || record.TargetID == nil || *record.TargetID != "issue:acme/scratch:12" {
+		t.Fatalf("created loop = %#v, want flow loop for issue:acme/scratch:12", record)
+	}
+	if record.ConfigJSON == nil {
+		t.Fatal("created loop has no ConfigJSON")
+	}
+	wrapper := flow.Wrapper{}
+	if err := json.Unmarshal([]byte(*record.ConfigJSON), &wrapper); err != nil {
+		t.Fatalf("json.Unmarshal(wrapper) error = %v", err)
+	}
+	if wrapper.Severity != "medium" {
+		t.Errorf("wrapper severity = %q, want medium", wrapper.Severity)
+	}
+	if wrapper.IssueTitle != "ready medium" {
+		t.Errorf("wrapper issue title = %q, want the ticket title (used as PR title)", wrapper.IssueTitle)
+	}
+	second := created[1]
+	if second.TargetID == nil || *second.TargetID != "issue:acme/scratch:13" || second.ConfigJSON == nil {
+		t.Fatalf("second created loop = %#v, want flow loop for issue:acme/scratch:13", second)
+	}
+	secondWrapper := flow.Wrapper{}
+	if err := json.Unmarshal([]byte(*second.ConfigJSON), &secondWrapper); err != nil {
+		t.Fatalf("json.Unmarshal(second wrapper) error = %v", err)
+	}
+	if secondWrapper.Severity != "" {
+		t.Errorf("second wrapper severity = %q, want empty (triage assigns it during the run)", secondWrapper.Severity)
+	}
+	if len(lister.removed) != 2 || lister.removed[0].IssueNumber != 12 || lister.removed[1].IssueNumber != 13 || len(lister.removed[0].Labels) != 1 || lister.removed[0].Labels[0] != "looper:ready" {
+		t.Errorf("removed labels = %#v, want looper:ready removed from issues 12 and 13 only", lister.removed)
+	}
+
+	createdAgain, err := discoverReadyFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("second discoverReadyFlowsForDocument() error = %v", err)
+	}
+	if len(createdAgain) != 0 {
+		t.Errorf("second discovery created %d loops, want 0 (trigger label already consumed)", len(createdAgain))
+	}
+}
+
+type fakeFlowIssueViewer struct {
+	labels []string
+}
+
+func (f fakeFlowIssueViewer) ViewIssue(_ context.Context, _ githubinfra.ViewIssueInput) (githubinfra.IssueDetail, error) {
+	return githubinfra.IssueDetail{Labels: f.labels}, nil
+}
+
+// TestTriageOutcomeAfterStep covers the lane read-back after triage:
+// spec:incomplete stops the flow; a missing severity adopts the label
+// triage added; a severity stored at creation is never overridden.
+func TestTriageOutcomeAfterStep(t *testing.T) {
+	cases := []struct {
+		name        string
+		labels      []string
+		current     string
+		wantOutcome string
+		wantSev     string
+	}{
+		{name: "adopts triage-assigned severity", labels: []string{"severity:high"}, current: "", wantOutcome: flow.OutcomeCompleted, wantSev: "high"},
+		{name: "never overrides user-set severity", labels: []string{"severity:low"}, current: "critical", wantOutcome: flow.OutcomeCompleted, wantSev: "critical"},
+		{name: "spec incomplete stops", labels: []string{"spec:incomplete", "severity:medium"}, current: "", wantOutcome: flow.OutcomeStopped, wantSev: ""},
+		{name: "still missing stays empty", labels: []string{"bug"}, current: "", wantOutcome: flow.OutcomeCompleted, wantSev: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			outcome, sev, err := triageOutcomeAfterStep(context.Background(), fakeFlowIssueViewer{labels: tc.labels}, "acme/scratch", 12, tc.current)
+			if err != nil {
+				t.Fatalf("triageOutcomeAfterStep() error = %v", err)
+			}
+			if outcome != tc.wantOutcome || sev != tc.wantSev {
+				t.Errorf("triageOutcomeAfterStep() = (%q, %q), want (%q, %q)", outcome, sev, tc.wantOutcome, tc.wantSev)
+			}
+		})
+	}
+}
+
+// TestFlowLoopExistsForTargetSettled pins the rededupe rule after a manual
+// mid-run re-add of the trigger label: re-adding while the flow is active
+// must not start a second flow once the first settles, but re-adding after
+// settle is a deliberate rerun and must be allowed.
+func TestFlowLoopExistsForTargetSettled(t *testing.T) {
+	settled := []storage.LoopRecord{{ID: "loop_flow_done", Type: "flow", Status: "completed", CreatedAt: "2026-12-23T12:00:00.000Z", UpdatedAt: "2026-12-23T12:30:00.000Z"}}
+	if !flowLoopExistsForTarget(settled, "2026-12-23T12:15:00Z") {
+		t.Error("label re-added during run (before settle) should dedupe the settled loop")
+	}
+	if flowLoopExistsForTarget(settled, "2026-12-23T12:45:00Z") {
+		t.Error("label re-added after settle should allow a fresh flow")
+	}
+	active := []storage.LoopRecord{{ID: "loop_flow_active", Type: "flow", Status: "running", CreatedAt: "2026-12-23T12:00:00.000Z", UpdatedAt: "2026-12-23T12:30:00.000Z"}}
+	if !flowLoopExistsForTarget(active, "2026-12-23T13:00:00Z") {
+		t.Error("active flow loop should always dedupe")
 	}
 }

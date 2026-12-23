@@ -4204,6 +4204,12 @@ func runDefaultSchedulerTick(ctx context.Context, input defaultSchedulerTickInpu
 		if err := admissionRefuseWork(input); err != nil {
 			break
 		}
+		appendErr(runSchedulerLane(input, "flow discovery", project.ID, repo, func() error {
+			if err := discoverReadyFlowLoops(ctx, input, project, repo); err != nil {
+				return wrapSchedulerError("flow discovery", project.ID, repo, err)
+			}
+			return nil
+		}))
 		appendErr(runSchedulerLane(input, "flow advance", project.ID, repo, func() error {
 			items, err := runFlowLane(ctx, input, project, repo)
 			trackRunnableDiscovery(items)

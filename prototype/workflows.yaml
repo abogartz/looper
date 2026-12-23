@@ -5,7 +5,9 @@ workflows:
   ticket:
     steps:
       - triage
-      - architect
+      - name: architect
+        when:
+          minSeverity: medium
       - fixer
       - arch-check
       - reviewer

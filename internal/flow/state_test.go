@@ -1,6 +1,10 @@
 package flow
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // pingPongFlow is the happy path: spec -> implement -> review -> fix, with
 // the fixer repeating review after every round.
@@ -150,5 +154,242 @@ func TestFailedStepBlocksDependents(t *testing.T) {
 	}
 	if got := FinalOutcome(f, st); got != OutcomeCompleted {
 		t.Errorf("final outcome = %q, want %q", got, OutcomeCompleted)
+	}
+}
+
+// runFlowSeverity drives the state machine the way the scheduler lane does,
+// including recording gated steps as skipped before asking for the next
+// step, with a fixed ticket severity in every observation.
+func runFlowSeverity(t *testing.T, f Flow, severity string) State {
+	t.Helper()
+	st := InitialState(f.Name)
+	for i := 0; i < 100; i++ {
+		obs := Observation{ReviewOutcome: st.LastReview, Severity: severity}
+		if st.Current == "" {
+			for _, id := range Skipped(f, st, obs) {
+				if _, done := st.Completed[id]; !done {
+					step, _ := f.StepByID(id)
+					st = FinishStep(f, st, step, OutcomeSkipped)
+				}
+			}
+			step, done, err := Next(f, st, obs)
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			if done {
+				return st
+			}
+			st = StartStep(st, step, "loop-"+step.ID)
+		}
+		step, ok := f.StepByID(st.Current)
+		if !ok {
+			t.Fatalf("current step %q is unknown", st.Current)
+		}
+		st = FinishStep(f, st, step, OutcomeCompleted)
+	}
+	t.Fatal("flow did not settle within 100 steps")
+	return State{}
+}
+
+// runFlowSeverityOutcomes is runFlowSeverity with per-step outcomes, for
+// flows where a step ends stopped/not-reproduced instead of completed.
+func runFlowSeverityOutcomes(t *testing.T, f Flow, severity string, outcomeFor func(stepID string, run int) string) State {
+	t.Helper()
+	st := InitialState(f.Name)
+	runs := map[string]int{}
+	for i := 0; i < 100; i++ {
+		obs := Observation{ReviewOutcome: st.LastReview, Severity: severity}
+		if st.Current == "" {
+			for _, id := range Skipped(f, st, obs) {
+				if _, done := st.Completed[id]; !done {
+					step, _ := f.StepByID(id)
+					st = FinishStep(f, st, step, OutcomeSkipped)
+				}
+			}
+			step, done, err := Next(f, st, obs)
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			if done {
+				return st
+			}
+			st = StartStep(st, step, "loop-"+step.ID)
+		}
+		step, ok := f.StepByID(st.Current)
+		if !ok {
+			t.Fatalf("current step %q is unknown", st.Current)
+		}
+		runs[step.ID]++
+		st = FinishStep(f, st, step, outcomeFor(step.ID, runs[step.ID]))
+	}
+	t.Fatal("flow did not settle within 100 steps")
+	return State{}
+}
+
+func TestNotReproducedStopsFlow(t *testing.T) {
+	f := Flow{
+		Name:    "repro-gated",
+		Trigger: Trigger{Label: "looper:ready"},
+		Steps: []Step{
+			{ID: "triage", Role: "planner", Prompt: "triage.md"},
+			{ID: "architect", Role: "planner", Prompt: "arch.md", Needs: []string{"triage"}, When: &When{MinSeverity: "medium"}},
+			{ID: "implement", Role: "worker", Prompt: "impl.md", Needs: []string{"triage", "architect"}},
+			{ID: "review", Role: "reviewer", Prompt: "review.md", Needs: []string{"implement"}},
+			{ID: "fix", Role: "fixer", Prompt: "fix.md", Needs: []string{"review"}, When: &When{ReviewOutcome: OutcomeChangesRequested}, Repeat: "review"},
+		},
+	}
+	st := runFlowSeverityOutcomes(t, f, "critical", func(id string, run int) string {
+		if id == "implement" {
+			return OutcomeNotReproduced
+		}
+		return OutcomeCompleted
+	})
+	if got := st.Completed["implement"]; got != OutcomeNotReproduced {
+		t.Errorf("implement outcome = %q, want %q", got, OutcomeNotReproduced)
+	}
+	if st.Iterations["review"] != 0 || st.Iterations["fix"] != 0 {
+		t.Errorf("review/fix iterations = %d/%d, want 0/0 after not-reproduced stop", st.Iterations["review"], st.Iterations["fix"])
+	}
+	if got := FinalOutcome(f, st); got != OutcomeNotReproduced {
+		t.Errorf("final outcome = %q, want %q", got, OutcomeNotReproduced)
+	}
+}
+
+func severityGatedFlow() Flow {
+	return Flow{
+		Name:    "severity-gated",
+		Trigger: Trigger{Label: "looper:ready"},
+		Steps: []Step{
+			{ID: "spec", Role: "planner", Prompt: "spec.md"},
+			{ID: "architect", Role: "planner", Prompt: "arch.md", Needs: []string{"spec"}, When: &When{MinSeverity: "medium"}},
+			{ID: "implement", Role: "worker", Prompt: "impl.md", Needs: []string{"spec", "architect"}},
+		},
+	}
+}
+
+func TestMinSeverityGate(t *testing.T) {
+	cases := []struct {
+		name        string
+		severity    string
+		wantArch    string
+		wantArchRun int
+	}{
+		{name: "low skips architect", severity: "low", wantArch: OutcomeSkipped, wantArchRun: 0},
+		{name: "medium runs architect", severity: "medium", wantArch: OutcomeCompleted, wantArchRun: 1},
+		{name: "critical runs architect", severity: "critical", wantArch: OutcomeCompleted, wantArchRun: 1},
+		{name: "missing severity skips architect", severity: "", wantArch: OutcomeSkipped, wantArchRun: 0},
+		{name: "unknown severity skips architect", severity: "urgent", wantArch: OutcomeSkipped, wantArchRun: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := runFlowSeverity(t, severityGatedFlow(), tc.severity)
+			if got := st.Completed["architect"]; got != tc.wantArch {
+				t.Errorf("architect outcome = %q, want %q", got, tc.wantArch)
+			}
+			if got := st.Iterations["architect"]; got != tc.wantArchRun {
+				t.Errorf("architect iterations = %d, want %d", got, tc.wantArchRun)
+			}
+			if got := st.Completed["implement"]; got != OutcomeCompleted {
+				t.Errorf("implement outcome = %q, want %q (skipped architect must not block it)", got, OutcomeCompleted)
+			}
+		})
+	}
+}
+
+// TestParseRepoPrAutofixFlow pins the shipped flows/pr-autofix.yaml: it must
+// parse cleanly (KnownFields), trigger on looper:ready, gate the architect
+// step on severity >= medium, and cap the review/fix ping-pong on the review
+// step (the repeat target), not on the fixer step.
+func TestParseRepoPrAutofixFlow(t *testing.T) {
+	data, err := os.ReadFile("../../flows/pr-autofix.yaml")
+	if err != nil {
+		t.Fatalf("read repo flow: %v", err)
+	}
+	doc, err := Parse(data, "../../flows", func(promptPath string) error {
+		if _, statErr := os.Stat("../../flows/" + promptPath); statErr != nil {
+			return statErr
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Parse(repo flows/pr-autofix.yaml): %v", err)
+	}
+	if doc.Trigger.Label != "looper:ready" {
+		t.Errorf("trigger label = %q, want looper:ready", doc.Trigger.Label)
+	}
+	wantIDs := []string{"triage", "architect", "implement", "review", "fix"}
+	if len(doc.Steps) != len(wantIDs) {
+		t.Fatalf("steps = %d, want %d (%v)", len(doc.Steps), len(wantIDs), wantIDs)
+	}
+	for i, want := range wantIDs {
+		if doc.Steps[i].ID != want {
+			t.Errorf("step %d id = %q, want %q", i, doc.Steps[i].ID, want)
+		}
+	}
+	if doc.Steps[0].Role != "triager" || doc.Steps[0].ExecutionRole() != "planner" || doc.Steps[0].Artifact != "ticket" || doc.Steps[0].Model != "evo/swift" {
+		t.Errorf("triage step = %#v, want seat triager on planner runner, artifact ticket, evo/swift", doc.Steps[0])
+	}
+	architect := doc.Steps[1]
+	if architect.When == nil || architect.When.MinSeverity != "medium" {
+		t.Errorf("architect when = %#v, want minSeverity medium", architect.When)
+	}
+	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk" {
+		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, evo/nemochonk (smart model guides swift implement)", architect)
+	}
+	if doc.Steps[2].Role != "fixer" || doc.Steps[2].ExecutionRole() != "worker" || doc.Steps[2].Model != "evo/swift" {
+		t.Errorf("implement step = %#v, want seat fixer on worker runner, evo/swift", doc.Steps[2])
+	}
+	if doc.Steps[4].Role != "fixer" || doc.Steps[4].ExecutionRole() != "fixer" {
+		t.Errorf("fix step = %#v, want seat fixer on fixer runner (default, no runner pin)", doc.Steps[4])
+	}
+	if doc.Steps[3].Model != "evo/nemochonk" {
+		t.Errorf("review model = %q, want evo/nemochonk", doc.Steps[3].Model)
+	}
+	if doc.Steps[4].Model != "evo/swift" {
+		t.Errorf("fix model = %q, want evo/swift", doc.Steps[4].Model)
+	}
+	if doc.Steps[3].MaxIterations != 3 {
+		t.Errorf("review maxIterations = %d, want 3 (cap belongs on the repeat target)", doc.Steps[3].MaxIterations)
+	}
+	if doc.Steps[4].MaxIterations != 0 {
+		t.Errorf("fix maxIterations = %d, want 0 (cap on fixer step is inert)", doc.Steps[4].MaxIterations)
+	}
+	if doc.Steps[4].Repeat != "review" {
+		t.Errorf("fix repeat = %q, want review", doc.Steps[4].Repeat)
+	}
+
+	// The shipped prompts are the looper-native templates in flows/prompts
+	// (single source; prototype copies were deleted). Pin the contract bits
+	// ported from pr-autofix so they cannot silently drift away again.
+	wantPromptText := map[string][]string{
+		"prompts/triage.md":    {"spec:incomplete", "only" /* placeholder replaced below */},
+		"prompts/architect.md": {"Footguns", "LOOPER_HOST_CLI"},
+		"prompts/reviewer.md":  {"Delta rounds"},
+		"prompts/fixer.md":     {"refuse with a good reason"},
+	}
+	wantPromptText["prompts/triage.md"] = []string{"spec:incomplete", "never remove or change a user-set severity"}
+	for _, step := range doc.Steps {
+		content, err := os.ReadFile("../../flows/" + step.Prompt)
+		if err != nil {
+			t.Fatalf("read prompt %q: %v", step.Prompt, err)
+		}
+		for _, want := range wantPromptText[step.Prompt] {
+			if !strings.Contains(string(content), want) {
+				t.Errorf("prompt %q missing %q (expected template contract):\n%s", step.Prompt, want, content)
+			}
+		}
+	}
+
+	// Response-shape templates live alongside the step prompts as the
+	// single source (byte-identical copies of upstream pr-autofix
+	// templates/responses at cleanup time).
+	for _, name := range []string{"ticket.md", "architect-note.md", "fixer-body.md", "review.md"} {
+		content, err := os.ReadFile("../../flows/prompts/responses/" + name)
+		if err != nil {
+			t.Fatalf("read response template %q: %v", name, err)
+		}
+		if len(strings.TrimSpace(string(content))) == 0 {
+			t.Errorf("response template %q is empty", name)
+		}
 	}
 }

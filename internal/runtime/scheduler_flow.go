@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nexu-io/looper/internal/config"
 	"github.com/nexu-io/looper/internal/domain"
 	"github.com/nexu-io/looper/internal/eventlog"
 	"github.com/nexu-io/looper/internal/flow"
+	githubinfra "github.com/nexu-io/looper/internal/infra/github"
 	"github.com/nexu-io/looper/internal/storage"
+	"github.com/nexu-io/looper/internal/workflow"
 )
 
 // flowWrapper is the JSON payload stored in a flow loop's ConfigJSON. It is
@@ -105,12 +109,12 @@ func advanceFlowLoop(ctx context.Context, input defaultSchedulerTickInput, loop 
 	document := wrapper.Flow
 	document.Dir = wrapper.Dir
 	state := wrapper.State
-	obs := flow.Observation{ReviewOutcome: state.LastReview}
+	obs := flow.Observation{ReviewOutcome: state.LastReview, Severity: wrapper.Severity}
 	nowISO := flowNowISO(input)
 	if state.Current == "" {
 		return startNextFlowStep(ctx, input, loop, document, state, obs, &wrapper, repo, nowISO)
 	}
-	return nil, watchFlowStep(ctx, input, loop, document, state, &wrapper, nowISO)
+	return nil, watchFlowStep(ctx, input, loop, document, state, &wrapper, repo, nowISO)
 }
 
 // startNextFlowStep records newly gated steps as skipped (so downstream
@@ -136,14 +140,14 @@ func startNextFlowStep(ctx context.Context, input defaultSchedulerTickInput, loo
 		return nil, settleFlowLoop(ctx, input, loop, document, state, wrapper, nowISO)
 	}
 	issueNumber := flowIssueNumber(derefString(loop.TargetID))
-	if (step.Role == "planner" || step.Role == "worker") && issueNumber <= 0 {
+	if execRole := step.ExecutionRole(); (execRole == "planner" || execRole == "worker") && issueNumber <= 0 {
 		return nil, fmt.Errorf("flow loop %s step %q needs an issue target, got target id %q", loop.ID, step.ID, derefString(loop.TargetID))
 	}
 	prompt, err := os.ReadFile(document.PromptPath(step))
 	if err != nil {
 		return nil, fmt.Errorf("step %q prompt %s unreadable: %w", step.ID, document.PromptPath(step), err)
 	}
-	child, payload, err := createFlowStepChild(ctx, input, loop, document, step, repo, issueNumber, wrapper.PRNumber, wrapper.SpecPath, string(prompt), nowISO)
+	child, payload, err := createFlowStepChild(ctx, input, loop, document, step, repo, issueNumber, wrapper.PRNumber, wrapper.SpecPath, wrapper.IssueTitle, string(prompt), nowISO)
 	if err != nil {
 		return nil, err
 	}
@@ -176,26 +180,30 @@ func startNextFlowStep(ctx context.Context, input defaultSchedulerTickInput, loo
 // (planner, worker) target the flow's issue; PR-targeted steps (reviewer,
 // fixer) require the PR number the worker step recorded, and fail loudly
 // when it is missing because that means the flow document is wrong.
-func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, step flow.Step, repo string, issueNumber, prNumber int64, specPath, prompt, nowISO string) (storage.LoopRecord, map[string]any, error) {
+func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, step flow.Step, repo string, issueNumber, prNumber int64, specPath, issueTitle, prompt, nowISO string) (storage.LoopRecord, map[string]any, error) {
 	seq, err := input.Repos.Loops.AllocateSeq(ctx)
 	if err != nil {
 		return storage.LoopRecord{}, nil, err
 	}
-	child := storage.LoopRecord{ID: eventlog.NewEventID("loop"), Seq: seq, ProjectID: loop.ProjectID, Type: step.Role, Status: "queued", NextRunAt: &nowISO, CreatedAt: nowISO, UpdatedAt: nowISO}
+	child := storage.LoopRecord{ID: eventlog.NewEventID("loop"), Seq: seq, ProjectID: loop.ProjectID, Type: step.ExecutionRole(), Status: "queued", NextRunAt: &nowISO, CreatedAt: nowISO, UpdatedAt: nowISO}
 	payload := map[string]any{"prompt": prompt}
-	switch step.Role {
+	switch step.ExecutionRole() {
 	case "planner":
 		targetID := fmt.Sprintf("issue:%s:%d", repo, issueNumber)
 		child.TargetType = "issue"
 		child.TargetID = &targetID
 		child.Repo = &repo
-		meta, metaErr := mergeFlowLoopMetadata(nil, map[string]any{"manual": true, "issueNumber": issueNumber, "flowStep": step.ID})
+		meta, metaErr := mergeFlowLoopMetadata(nil, map[string]any{"manual": true, "issueNumber": issueNumber, "flowStep": step.ID, "seat": step.Role})
 		if metaErr != nil {
 			return storage.LoopRecord{}, nil, metaErr
 		}
 		child.MetadataJSON = &meta
 		payload["issueNumber"] = issueNumber
 		payload["manual"] = true
+		payload["flowStep"] = step.ID
+		if step.Artifact == "ticket" {
+			payload["artifact"] = "ticket"
+		}
 	case "worker":
 		targetID := fmt.Sprintf("issue:%s:%d", repo, issueNumber)
 		child.TargetType = "issue"
@@ -204,11 +212,19 @@ func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, l
 		payload["executionMode"] = "create-pr"
 		payload["repo"] = repo
 		payload["title"] = fmt.Sprintf("flow %s step %s", document.Name, step.ID)
+		if strings.TrimSpace(issueTitle) != "" {
+			payload["title"] = issueTitle
+		}
 		payload["issueNumber"] = issueNumber
 		payload["issueUrl"] = fmt.Sprintf("https://github.com/%s/issues/%d", repo, issueNumber)
 		if specPath != "" {
 			payload["specPath"] = specPath
 		}
+		meta, metaErr := mergeFlowLoopMetadata(nil, map[string]any{"flowStep": step.ID, "seat": step.Role})
+		if metaErr != nil {
+			return storage.LoopRecord{}, nil, metaErr
+		}
+		child.MetadataJSON = &meta
 	case "reviewer", "fixer":
 		if prNumber == 0 {
 			return storage.LoopRecord{}, nil, fmt.Errorf("step %q of flow %q targets a pull request but no PR number is recorded yet", step.ID, document.Name)
@@ -222,13 +238,13 @@ func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, l
 		// skip auto-lane filters: reviewers are not gated on GitHub review
 		// requests (the lane queues the review explicitly) and fixers are not
 		// gated on PR authorship.
-		meta, metaErr := mergeFlowLoopMetadata(nil, map[string]any{"manual": true, "flowStep": step.ID})
+		meta, metaErr := mergeFlowLoopMetadata(nil, map[string]any{"manual": true, "flowStep": step.ID, "seat": step.Role})
 		if metaErr != nil {
 			return storage.LoopRecord{}, nil, metaErr
 		}
 		child.MetadataJSON = &meta
 	default:
-		return storage.LoopRecord{}, nil, fmt.Errorf("step %q of flow %q has unknown role %q", step.ID, document.Name, step.Role)
+		return storage.LoopRecord{}, nil, fmt.Errorf("step %q of flow %q has unknown role %q (runner %q)", step.ID, document.Name, step.Role, step.ExecutionRole())
 	}
 	if step.Model != "" {
 		payload["model"] = step.Model
@@ -247,7 +263,7 @@ func createFlowStepItem(ctx context.Context, input defaultSchedulerTickInput, st
 	}
 	maxAttempts := int64(3)
 	priority := storage.QueuePriorityWorker
-	switch step.Role {
+	switch step.ExecutionRole() {
 	case "planner":
 		priority = storage.QueuePriorityPlanner
 	case "reviewer":
@@ -263,7 +279,7 @@ func createFlowStepItem(ctx context.Context, input defaultSchedulerTickInput, st
 	payloadJSON := string(payloadBytes)
 	projectID := child.ProjectID
 	loopID := child.ID
-	item := storage.QueueItemRecord{ID: eventlog.NewEventID("queue"), ProjectID: &projectID, LoopID: &loopID, Type: step.Role, TargetType: child.TargetType, TargetID: derefString(child.TargetID), Repo: &repo, PRNumber: child.PRNumber, DedupeKey: dedupeKey, Priority: priority, Status: "queued", AvailableAt: nowISO, Attempts: 0, MaxAttempts: maxAttempts, LockKey: &lockKey, PayloadJSON: &payloadJSON, CreatedAt: nowISO, UpdatedAt: nowISO}
+	item := storage.QueueItemRecord{ID: eventlog.NewEventID("queue"), ProjectID: &projectID, LoopID: &loopID, Type: step.ExecutionRole(), TargetType: child.TargetType, TargetID: derefString(child.TargetID), Repo: &repo, PRNumber: child.PRNumber, DedupeKey: dedupeKey, Priority: priority, Status: "queued", AvailableAt: nowISO, Attempts: 0, MaxAttempts: maxAttempts, LockKey: &lockKey, PayloadJSON: &payloadJSON, CreatedAt: nowISO, UpdatedAt: nowISO}
 	persisted, created, err := input.Repos.Queue.CreateOrGetActiveByDedupe(ctx, item)
 	return persisted, created, err
 }
@@ -273,7 +289,7 @@ func createFlowStepItem(ctx context.Context, input defaultSchedulerTickInput, st
 // child loop's published-review metadata; the worker step records its created
 // PR number and the planner step records its spec path onto the wrapper for
 // later steps.
-func watchFlowStep(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, state flow.State, wrapper *flowWrapper, nowISO string) error {
+func watchFlowStep(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, state flow.State, wrapper *flowWrapper, repo, nowISO string) error {
 	if state.ChildLoopID == "" {
 		return nil
 	}
@@ -295,17 +311,28 @@ func watchFlowStep(ctx context.Context, input defaultSchedulerTickInput, loop st
 	case child.Status == "failed" || child.Status == "manual_intervention":
 		outcome = flow.OutcomeFailed
 	case child.Status == "completed":
-		outcome = deriveFlowStepOutcome(*child, step.Role, wrapper)
+		outcome = deriveFlowStepOutcome(*child, step, wrapper)
 	default:
 		return nil
+	}
+	if outcome == flow.OutcomeCompleted && step.ID == "triage" && input.GitHubGateway != nil {
+		oc, sev, terr := triageOutcomeAfterStep(ctx, input.GitHubGateway, repo, flowIssueNumber(derefString(loop.TargetID)), wrapper.Severity)
+		if terr != nil {
+			if input.Logger != nil {
+				input.Logger.Warn("flow lane could not read back triage severity", map[string]any{"projectId": loop.ProjectID, "loopId": loop.ID, "error": terr.Error()})
+			}
+		} else {
+			outcome = oc
+			wrapper.Severity = sev
+		}
 	}
 	state = flow.FinishStep(document, state, step, outcome)
 	wrapper.State = state
 	return persistFlowState(ctx, input, loop, wrapper, nowISO)
 }
 
-func deriveFlowStepOutcome(child storage.LoopRecord, role string, wrapper *flowWrapper) string {
-	switch role {
+func deriveFlowStepOutcome(child storage.LoopRecord, step flow.Step, wrapper *flowWrapper) string {
+	switch step.ExecutionRole() {
 	case "reviewer":
 		meta := map[string]any{}
 		if child.MetadataJSON != nil {
@@ -319,17 +346,45 @@ func deriveFlowStepOutcome(child storage.LoopRecord, role string, wrapper *flowW
 		}
 		return flow.OutcomeCompleted
 	case "worker":
-		if child.PRNumber != nil && *child.PRNumber > 0 {
-			wrapper.PRNumber = *child.PRNumber
+		prNumber := int64(0)
+		if child.PRNumber != nil {
+			prNumber = *child.PRNumber
 		}
+		if prNumber == 0 {
+			meta := map[string]any{}
+			if child.MetadataJSON != nil {
+				_ = json.Unmarshal([]byte(*child.MetadataJSON), &meta)
+			}
+			if n, ok := meta["prNumber"].(float64); ok {
+				prNumber = int64(n)
+			}
+		}
+		if prNumber <= 0 && wrapper.PRNumber > 0 {
+			// A PR was already recorded for this flow (e.g. the step is
+			// being re-watched after a crash between child completion
+			// and state persist); that counts as reproduced.
+			return flow.OutcomeCompleted
+		}
+		if prNumber <= 0 {
+			// The implement step reproduces first; completing without a
+			// PR means the bug did not reproduce and the step stopped
+			// with a report on the ticket instead of changing code.
+			return flow.OutcomeNotReproduced
+		}
+		wrapper.PRNumber = prNumber
 		return flow.OutcomeCompleted
 	case "planner":
-		meta := map[string]any{}
-		if child.MetadataJSON != nil {
-			_ = json.Unmarshal([]byte(*child.MetadataJSON), &meta)
-		}
-		if specPath, _ := meta["specPath"].(string); specPath != "" {
-			wrapper.SpecPath = specPath
+		// Only a spec step records a spec path for the worker. Ticket
+		// artifact steps (triage, architect) publish on the ticket and
+		// must not point the worker at a spec file that was never pushed.
+		if step.ID == "spec" {
+			meta := map[string]any{}
+			if child.MetadataJSON != nil {
+				_ = json.Unmarshal([]byte(*child.MetadataJSON), &meta)
+			}
+			if specPath, _ := meta["specPath"].(string); specPath != "" {
+				wrapper.SpecPath = specPath
+			}
 		}
 		return flow.OutcomeCompleted
 	}
@@ -429,4 +484,252 @@ func flowIssueNumber(targetID string) int64 {
 	}
 	number, _ := strconv.ParseInt(parts[len(parts)-1], 10, 64)
 	return number
+}
+
+// flowIssueLister is the GitHub surface flow discovery needs: list open
+// issues by label, and remove the trigger label once a flow loop exists so
+// the same label does not start a second flow after the first settles.
+type flowIssueLister interface {
+	ListOpenIssues(ctx context.Context, input githubinfra.ListOpenIssuesInput) ([]githubinfra.IssueSummary, error)
+	RemoveIssueLabels(ctx context.Context, input githubinfra.IssueLabelsInput) error
+}
+
+// flowDocumentPath resolves the pr-autofix flow document for label-driven
+// discovery. LOOPER_PR_AUTOFIX_FLOW_PATH wins; otherwise the conventional
+// flows/pr-autofix.yaml under the daemon working directory (falling back to
+// the process cwd and the executable's parent directory).
+func flowDocumentPath(cfg *config.Config) string {
+	if path := strings.TrimSpace(os.Getenv("LOOPER_PR_AUTOFIX_FLOW_PATH")); path != "" {
+		return path
+	}
+	candidates := []string{}
+	if cfg != nil && strings.TrimSpace(cfg.Daemon.WorkingDirectory) != "" {
+		candidates = append(candidates, filepath.Join(cfg.Daemon.WorkingDirectory, "flows", "pr-autofix.yaml"))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(cwd, "flows", "pr-autofix.yaml"))
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "..", "flows", "pr-autofix.yaml"))
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "flows", "pr-autofix.yaml"))
+	}
+	for _, candidate := range candidates {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return ""
+}
+
+func loadFlowDocument(path string) (flow.Flow, string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return flow.Flow{}, "", err
+	}
+	dir := filepath.Dir(path)
+	document, err := flow.Parse(data, dir, func(promptPath string) error {
+		resolved := promptPath
+		if !filepath.IsAbs(promptPath) {
+			resolved = filepath.Join(dir, promptPath)
+		}
+		if _, statErr := os.Stat(resolved); statErr != nil {
+			return fmt.Errorf("step prompt %q not found", resolved)
+		}
+		return nil
+	})
+	if err != nil {
+		return flow.Flow{}, "", err
+	}
+	return document, dir, nil
+}
+
+// discoverReadyFlowLoops starts flow loops for open issues carrying the
+// flow document's trigger label (looper:ready in flows/pr-autofix.yaml).
+// No assignee is required: listing is by label only, and flow children are
+// created manual:true by the lane. A valid severity label is stored on the
+// loop; unknown or conflicting severity skips the issue with a warning. A
+// missing label still starts the flow: triage assigns severity during the
+// run without overriding a user-set label, and the lane reads it back
+// after the triage step.
+func discoverReadyFlowLoops(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo string) error {
+	if input.GitHubGateway == nil {
+		return nil
+	}
+	path := flowDocumentPath(input.Config)
+	if path == "" {
+		return nil
+	}
+	document, dir, err := loadFlowDocument(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if input.Logger != nil {
+				input.Logger.Debug("flow discovery skipped: flow document not found", map[string]any{"projectId": project.ID, "path": path})
+			}
+			return nil
+		}
+		if input.Logger != nil {
+			input.Logger.Warn("flow discovery skipped: invalid flow document", map[string]any{"projectId": project.ID, "path": path, "error": err.Error()})
+		}
+		return nil
+	}
+	created, err := discoverReadyFlowsForDocument(ctx, input, project, repo, document, dir, input.GitHubGateway)
+	if err != nil {
+		return err
+	}
+	if len(created) > 0 && input.RequestSchedulerWake != nil {
+		input.RequestSchedulerWake()
+	}
+	return nil
+}
+
+func discoverReadyFlowsForDocument(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo string, document flow.Flow, dir string, lister flowIssueLister) ([]storage.LoopRecord, error) {
+	trigger := strings.TrimSpace(document.Trigger.Label)
+	if trigger == "" || trigger == "manual" {
+		return nil, nil
+	}
+	issues, err := lister.ListOpenIssues(ctx, githubinfra.ListOpenIssuesInput{Repo: repo, CWD: project.RepoPath, Label: trigger, Limit: 50})
+	if err != nil {
+		return nil, err
+	}
+	loops, err := input.Repos.Loops.ListFiltered(ctx, storage.ListLoopsOptions{ProjectID: project.ID})
+	if err != nil {
+		return nil, err
+	}
+	existingByTarget := map[string][]storage.LoopRecord{}
+	for _, loop := range loops {
+		if loop.Type == string(domain.LoopTypeFlow) {
+			target := derefString(loop.TargetID)
+			existingByTarget[target] = append(existingByTarget[target], loop)
+		}
+	}
+	nowISO := flowNowISO(input)
+	var created []storage.LoopRecord
+	for _, issue := range issues {
+		if issue.Number <= 0 {
+			continue
+		}
+		if domain.IsAutoLaneHeld(domain.LoopTypePlanner, issue.Labels) {
+			continue
+		}
+		targetID := fmt.Sprintf("issue:%s:%d", repo, issue.Number)
+		if flowLoopExistsForTarget(existingByTarget[targetID], issue.UpdatedAt) {
+			continue
+		}
+		severity, sevErr := workflow.ResolveSeverity(workflow.Event{Kind: "ticket", Labels: workflow.LabelList(issue.Labels)})
+		if sevErr != nil {
+			if input.Logger != nil {
+				input.Logger.Warn("flow discovery skipped issue with invalid severity", map[string]any{"projectId": project.ID, "repo": repo, "issueNumber": issue.Number, "error": sevErr.Error()})
+			}
+			continue
+		}
+		// Missing severity still starts the flow (severity == ""): triage
+		// assigns one during the run and the lane reads it back after the
+		// triage step. Only invalid/conflicting labels skip, above.
+		record, createErr := createDiscoveredFlowLoop(ctx, input, project, repo, targetID, issue.Number, document, dir, severity, issue.Title, nowISO)
+		if createErr != nil {
+			return created, createErr
+		}
+		created = append(created, record)
+		existingByTarget[targetID] = append(existingByTarget[targetID], record)
+		if rmErr := lister.RemoveIssueLabels(ctx, githubinfra.IssueLabelsInput{Repo: repo, IssueNumber: issue.Number, Labels: []string{trigger}, CWD: project.RepoPath}); rmErr != nil {
+			if input.Logger != nil {
+				input.Logger.Warn("flow discovery created loop but could not remove trigger label", map[string]any{"projectId": project.ID, "repo": repo, "issueNumber": issue.Number, "error": rmErr.Error()})
+			}
+		}
+	}
+	return created, nil
+}
+
+type flowIssueViewer interface {
+	ViewIssue(ctx context.Context, input githubinfra.ViewIssueInput) (githubinfra.IssueDetail, error)
+}
+
+// triageOutcomeAfterStep reads the ticket labels back after triage
+// completes. spec:incomplete stops the flow. When the flow started
+// without a severity, the label triage added is resolved so later
+// severity gates see it; a severity already stored is never overridden.
+func triageOutcomeAfterStep(ctx context.Context, viewer flowIssueViewer, repo string, issueNumber int64, currentSeverity string) (string, string, error) {
+	detail, err := viewer.ViewIssue(ctx, githubinfra.ViewIssueInput{Repo: repo, IssueNumber: issueNumber})
+	if err != nil {
+		return "", "", err
+	}
+	for _, label := range detail.Labels {
+		if label == "spec:incomplete" {
+			return flow.OutcomeStopped, currentSeverity, nil
+		}
+	}
+	severity := currentSeverity
+	if severity == "" {
+		resolved, rerr := workflow.ResolveSeverity(workflow.Event{Kind: "ticket", Labels: workflow.LabelList(detail.Labels)})
+		if rerr != nil {
+			return "", "", rerr
+		}
+		severity = resolved
+	}
+	return flow.OutcomeCompleted, severity, nil
+}
+
+// flowLoopExistsForTarget reports whether a flow loop already covers the
+// target. Active loops always dedupe. Settled loops dedupe while the
+// issue's last update predates the loop's last state update, so a label
+// left in place — or re-added mid-run — cannot restart a finished flow
+// every tick; re-adding the label after the flow settles updates the issue
+// past that point and allows a fresh run.
+func flowLoopExistsForTarget(existing []storage.LoopRecord, issueUpdatedAt string) bool {
+	for _, loop := range existing {
+		if flowLoopActive(loop.Status) {
+			return true
+		}
+		settledAt := strings.TrimSpace(loop.UpdatedAt)
+		if settledAt == "" {
+			settledAt = strings.TrimSpace(loop.CreatedAt)
+		}
+		if strings.TrimSpace(issueUpdatedAt) == "" || settledAt == "" {
+			return true
+		}
+		if issueUpdatedAt < settledAt {
+			return true
+		}
+	}
+	return false
+}
+
+func createDiscoveredFlowLoop(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, targetID string, issueNumber int64, document flow.Flow, dir, severity, issueTitle, nowISO string) (storage.LoopRecord, error) {
+	seq, err := input.Repos.Loops.AllocateSeq(ctx)
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	metadata, err := json.Marshal(map[string]any{"manual": false, "flow": document.Name, "trigger": document.Trigger.Label, "issueNumber": issueNumber, "severity": severity, "triggeredBy": "label"})
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	configBytes, err := json.Marshal(flowWrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir, Severity: severity, IssueTitle: issueTitle})
+	if err != nil {
+		return storage.LoopRecord{}, err
+	}
+	metadataJSON := string(metadata)
+	configJSON := string(configBytes)
+	repoValue := repo
+	record := storage.LoopRecord{
+		ID:           eventlog.NewEventID("loop"),
+		Seq:          seq,
+		ProjectID:    project.ID,
+		Type:         string(domain.LoopTypeFlow),
+		TargetType:   string(domain.LoopTargetTypeIssue),
+		TargetID:     &targetID,
+		Repo:         &repoValue,
+		Status:       string(domain.LoopStatusRunning),
+		ConfigJSON:   &configJSON,
+		MetadataJSON: &metadataJSON,
+		NextRunAt:    &nowISO,
+		CreatedAt:    nowISO,
+		UpdatedAt:    nowISO,
+	}
+	if err := input.Repos.Loops.Upsert(ctx, record); err != nil {
+		return storage.LoopRecord{}, err
+	}
+	return record, nil
 }

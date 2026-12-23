@@ -301,6 +301,8 @@ type activeRunOutput struct {
 	LastFailureKind   *string `json:"lastFailureKind"`
 	LastFailureReason *string `json:"lastFailureReason"`
 	CurrentStep       *string `json:"currentStep"`
+	FlowStep          *string `json:"flowStep"`
+	Seat              *string `json:"seat"`
 	StartedAt         *string `json:"startedAt"`
 	AvailableAt       *string `json:"availableAt"`
 	EndedAt           *string `json:"endedAt"`
@@ -684,9 +686,17 @@ func writeHumanActiveRuns(w io.Writer, payload json.RawMessage) error {
 				reason = timing
 			}
 		}
-		rows = append(rows, tableRow{"#": item.Seq, "type": item.Type, "target": item.Target.Label, "step": item.CurrentStep, "agent": agentVendor(item.Agent), "pid": agentPID(item.Agent), "status": status, "age": age, "reason": reason})
+		displayType := item.Type
+		if item.Seat != nil && strings.TrimSpace(*item.Seat) != "" {
+			displayType = *item.Seat
+		}
+		step := item.CurrentStep
+		if item.FlowStep != nil && strings.TrimSpace(*item.FlowStep) != "" {
+			step = item.FlowStep
+		}
+		rows = append(rows, tableRow{"#": item.Seq, "seat": displayType, "target": item.Target.Label, "step": step, "agent": agentVendor(item.Agent), "pid": agentPID(item.Agent), "status": status, "age": age, "reason": reason})
 	}
-	printTable(w, []string{"#", "type", "target", "step", "agent", "pid", "status", "age", "reason"}, rows)
+	printTable(w, []string{"#", "seat", "target", "step", "agent", "pid", "status", "age", "reason"}, rows)
 	return nil
 }
 

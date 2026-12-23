@@ -398,10 +398,13 @@ func (a *App) newRootCommand(argv []string) *cobra.Command {
 						localFlags: []flagSpec{
 							stringFlag("type", "type", "Loop type"),
 							stringFlag("pr", "repo#number", "Pull request reference"),
+							stringFlag("ticket", "repo#number", "Ticket reference for dry-run label lookup"),
 							stringFlag("project", "projectId", "Project id"),
 							boolFlag("dry-run", "Preview workflow selection without contacting the daemon"),
 							stringFlag("event", "pr|ticket", "Event kind for dry-run workflow selection"),
 							stringFlag("author", "login", "Author for dry-run workflow selection"),
+							stringFlag("severity", "low|medium|high|critical", "Ticket severity for dry-run workflow selection"),
+							stringFlag("labels", "label,label", "Comma-separated ticket labels for dry-run workflow selection"),
 							stringFlag("workflows", "path", "Workflow YAML path for dry-run"),
 						},
 					}),
@@ -458,6 +461,7 @@ func (a *App) newRootCommand(argv []string) *cobra.Command {
 						localFlags: []flagSpec{
 							stringFlag("project", "projectId", "Project id"),
 							stringFlag("issue", "number", "Issue number"),
+							stringFlag("severity", "low|medium|high|critical", "Ticket severity for severity-gated flow steps"),
 							boolFlag("force", "Bypass hold labels for this manual run"),
 						},
 						exampleLines: []string{"$ looper flow start flows/pr-autofix.yaml --project project_1 --issue 123"},

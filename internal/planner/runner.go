@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -1016,6 +1017,20 @@ func (r *Runner) runWriteSpecStep(ctx context.Context, input stepInput) (planner
 			return checkpoint, fmt.Errorf("resolve run agent identity: %w", err)
 		}
 		prompt, instructionBlock := buildPlannerPrompt(input.Project, r.customInstructions, issue, worktree, r.allowAutoPush, r.disclosure, agentVendor, derefString(agentModel), hostingKindForContext(ctx))
+		// Flow steps carry their instructions in the queue payload; the
+		// planner appends them so a step prompt (e.g. the architect step)
+		// actually steers this run instead of being decorative.
+		// Ticket-artifact steps (triage, architect) replace the spec prompt
+		// entirely: appending them under the spec-writing requirements made
+		// the architect agent follow the planner/spec machinery (and its
+		// read-only hosting path) instead of posting its note on the ticket.
+		if stepPrompt := strings.TrimSpace(stringFromAnyDefault(parseJSONObject(input.QueueItem.PayloadJSON)["prompt"])); stepPrompt != "" {
+			if plannerQueueItemTicketArtifact(input.QueueItem) {
+				prompt = buildTicketArtifactPrompt(issue, stringFromAnyDefault(parseJSONObject(input.QueueItem.PayloadJSON)["flowStep"]), stepPrompt)
+			} else {
+				prompt += "\n\nFlow step instructions:\n" + stepPrompt
+			}
+		}
 		metadata := map[string]any{"loopType": "planner", "repo": issue.Repo, "issueNumber": issue.IssueNumber, "specPath": issue.SpecPath}
 		for key, value := range config.CustomInstructionMetadata(instructionBlock, prompt) {
 			metadata[key] = value
@@ -1109,6 +1124,16 @@ func (r *Runner) runWriteSpecStep(ctx context.Context, input stepInput) (planner
 func (r *Runner) runPublishStep(ctx context.Context, input stepInput) (plannerCheckpoint, error) {
 	checkpoint := input.Checkpoint
 	if checkpoint.SkipReason != "" {
+		return checkpoint, nil
+	}
+	if plannerQueueItemTicketArtifact(input.QueueItem) {
+		// Ticket-artifact flow steps (triage, architect) publish on the
+		// ticket itself; there is no spec branch or PR to push. If the
+		// agent could not post its note itself, publish the note from
+		// its final output server-side as a fallback.
+		if err := r.publishTicketArtifactComment(ctx, input, checkpoint); err != nil {
+			return checkpoint, &loopError{message: err.Error(), kind: FailureRetryableAfterResume}
+		}
 		return checkpoint, nil
 	}
 	if plannerQueueItemIsManual(input.QueueItem) {
@@ -1934,6 +1959,102 @@ func (c *plannerCheckpoint) ensureLifecycle(runner, branch, baseBranch string, e
 	}
 }
 
+// buildTicketArtifactPrompt builds the agent prompt for ticket-artifact
+// flow steps (triage, architect). Unlike buildPlannerPrompt it carries no
+// spec-file requirements or branch lifecycle instructions: the step's own
+// instructions are the whole job and its output lands as a ticket comment.
+// extractTicketNote pulls the publishable note out of a ticket-artifact
+// agent's final output: everything from the first markdown heading to the
+// end, or "" when the output carries no heading (e.g. pure narration
+// after a successful self-post, in which case there is nothing to do).
+func extractTicketNote(stdout string) string {
+	note := strings.TrimSpace(stdout)
+	if idx := strings.Index(note, "\n## "); idx >= 0 {
+		note = strings.TrimSpace(note[idx+1:])
+	} else if idx := strings.Index(note, "\n# "); idx >= 0 {
+		note = strings.TrimSpace(note[idx+1:])
+	}
+	if !strings.HasPrefix(note, "#") {
+		return ""
+	}
+	return note
+}
+
+// publishTicketArtifactComment is the server-side fallback for
+// ticket-artifact steps whose agent could not post its own note (planner
+// hosting is read-only and the trusted host CLI is permission-gated in
+// non-interactive runs). It posts the note extracted from the agent's
+// final output with plain gh, skipping when a comment with the same
+// heading already exists on the ticket.
+func (r *Runner) publishTicketArtifactComment(ctx context.Context, input stepInput, checkpoint plannerCheckpoint) error {
+	if checkpoint.WriteSpec == nil || checkpoint.Issue == nil {
+		return nil
+	}
+	note := extractTicketNote(checkpoint.WriteSpec.Stdout)
+	if note == "" {
+		return nil
+	}
+	repo := strings.TrimSpace(checkpoint.Issue.Repo)
+	issueNumber := checkpoint.Issue.IssueNumber
+	if repo == "" || issueNumber <= 0 {
+		return nil
+	}
+	ghPath, err := exec.LookPath("gh")
+	if err != nil {
+		return fmt.Errorf("find gh for ticket comment publish: %w", err)
+	}
+	heading := strings.TrimSpace(strings.SplitN(note, "\n", 2)[0])
+	if heading != "" && r.ticketCommentExists(ctx, ghPath, repo, issueNumber, heading) {
+		return nil
+	}
+	cmd := exec.CommandContext(ctx, ghPath, "issue", "comment", strconv.FormatInt(issueNumber, 10), "--repo", repo, "--body-file", "-")
+	cmd.Stdin = strings.NewReader(note)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("publish ticket comment for %s#%d: %w: %s", repo, issueNumber, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (r *Runner) ticketCommentExists(ctx context.Context, ghPath, repo string, issueNumber int64, heading string) bool {
+	cmd := exec.CommandContext(ctx, ghPath, "api", fmt.Sprintf("repos/%s/issues/%d/comments", repo, issueNumber))
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	var comments []struct {
+		Body string `json:"body"`
+	}
+	if err := json.Unmarshal(out, &comments); err != nil {
+		return false
+	}
+	for _, comment := range comments {
+		if strings.Contains(comment.Body, heading) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildTicketArtifactPrompt(issue *checkpointIssue, flowStep, stepPrompt string) string {
+	if strings.TrimSpace(flowStep) == "" {
+		flowStep = "ticket"
+	}
+	parts := []string{
+		fmt.Sprintf("You are executing the %s step of a looper flow for issue #%d.", flowStep, issue.IssueNumber),
+		"Repository: " + issue.Repo,
+		"Issue title: " + issue.Title,
+	}
+	if strings.TrimSpace(issue.URL) != "" {
+		parts = append(parts, "Issue URL: "+issue.URL)
+	}
+	if strings.TrimSpace(issue.Body) != "" {
+		parts = append(parts, "Issue body:\n"+issue.Body)
+	}
+	parts = append(parts, "Step instructions:\n"+stepPrompt)
+	parts = append(parts, "Publish your output exactly as the step instructions say: one GitHub issue comment via plain `gh issue comment` from your shell. Posting that comment is pre-approved: do not ask permission and do not run exploratory commands such as --help first. NEVER run $LOOPER_HOST_CLI or any host/trusted-hosting command: in this non-interactive run those requests are auto-rejected and will fail, and planner hosting cannot write comments anyway. If plain gh posting fails, your final output will be published on the ticket automatically, so make your final output ONLY the full note text starting with its ## heading — no narration before or after it. Do not write files, commit, or open pull requests.")
+	return strings.Join(parts, "\n\n")
+}
+
 func buildPlannerPrompt(project storage.ProjectRecord, instructionConfig config.Config, issue *checkpointIssue, worktree *checkpointWorktree, allowAutoPush bool, disclosureCfg config.DisclosureConfig, agentRuntime string, agentModel string, hostingKinds ...config.HostingIdentityKind) (string, config.CustomInstructionBlock) {
 	hostingKind := config.HostingIdentityKind("")
 	if len(hostingKinds) > 0 {
@@ -2065,6 +2186,12 @@ func isManualPlannerQueue(payload map[string]any) bool {
 
 func plannerQueueItemIsManual(queueItem storage.QueueItemRecord) bool {
 	return isManualPlannerQueue(parseJSONObject(queueItem.PayloadJSON))
+}
+
+// plannerQueueItemTicketArtifact reports whether a flow step publishes on
+// the ticket instead of as a spec branch/PR (payload artifact=ticket).
+func plannerQueueItemTicketArtifact(queueItem storage.QueueItemRecord) bool {
+	return stringFromAnyDefault(parseJSONObject(queueItem.PayloadJSON)["artifact"]) == "ticket"
 }
 
 // modelOverrideFromPayload returns the model pinned by a flow step (queue

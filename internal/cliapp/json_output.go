@@ -234,8 +234,8 @@ func (r *commandRuntime) loopList(cmd *cobra.Command, args []string) error {
 
 func (r *commandRuntime) loopStart(cmd *cobra.Command, args []string) error {
 	if getBoolFlag(cmd, "dry-run") {
-		return r.outputCommand(cmd, func(context.Context) (json.RawMessage, error) {
-			return loopStartDryRunPayload(cmd)
+		return r.outputCommand(cmd, func(ctx context.Context) (json.RawMessage, error) {
+			return r.loopStartDryRunPayload(ctx, cmd)
 		}, writeHumanLoopDryRun)
 	}
 
@@ -1120,6 +1120,7 @@ func (r *commandRuntime) flowStart(cmd *cobra.Command, args []string) error {
 		}
 		resolvedProjectID := strings.TrimSpace(getStringFlag(cmd, "project"))
 		body := map[string]any{"path": absPath, "issueNumber": issueNumber}
+		var projectRepo string
 		if resolvedProjectID == "" {
 			projects, err := r.listProjects(ctx)
 			if err != nil {
@@ -1130,8 +1131,24 @@ func (r *commandRuntime) flowStart(cmd *cobra.Command, args []string) error {
 				return nil, err
 			}
 			resolvedProjectID = project.ID
+			if project.Repo != nil {
+				projectRepo = *project.Repo
+			}
 		}
 		setString(body, "projectId", resolvedProjectID)
+		if sev := strings.TrimSpace(getStringFlag(cmd, "severity")); sev != "" {
+			body["severity"] = sev
+		}
+		if projectRepo != "" {
+			if labels, title, err := r.fetchTicketLabelsAndTitle(ctx, fmt.Sprintf("%s#%d", projectRepo, issueNumber)); err == nil {
+				if len(labels) > 0 {
+					body["labels"] = []string(labels)
+				}
+				if strings.TrimSpace(title) != "" {
+					body["title"] = title
+				}
+			}
+		}
 		body["force"] = getBoolFlag(cmd, "force")
 		return r.postJSON(ctx, "/api/v1/flows", body)
 	}, writeHumanFlowStart)

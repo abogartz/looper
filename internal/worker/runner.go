@@ -3934,8 +3934,17 @@ func buildPullRequestBody(work workerInput, plan *checkpointPlan, execution *che
 	lines := []string{"## Summary"}
 	if plan != nil {
 		for _, item := range plan.Items {
+			// Plan items derived from the step prompt ("Implement: <prompt>")
+			// must never leak into the PR body; the prompt is internal
+			// instructions, not a summary of the change.
+			if work.Prompt != "" && strings.Contains(item, work.Prompt) {
+				continue
+			}
 			lines = append(lines, "- "+item)
 		}
+	}
+	if len(lines) == 1 && strings.TrimSpace(work.Title) != "" {
+		lines = append(lines, "- "+work.Title)
 	}
 	if execution != nil && execution.Summary != "" {
 		lines = append(lines, "", "## Agent Summary", execution.Summary)
@@ -3949,18 +3958,22 @@ func buildPullRequestBody(work workerInput, plan *checkpointPlan, execution *che
 	if work.SpecPath != "" {
 		lines = append(lines, "", fmt.Sprintf("Spec: %s", work.SpecPath))
 	}
-	if work.Prompt != "" {
-		lines = append(lines, "", fmt.Sprintf("Prompt: %s", work.Prompt))
-	}
 	if work.IssueNumber > 0 {
 		lines = append(lines, "", "Closes "+formatIssueClosingReference(work.Repo, work.IssueRepo, work.IssueNumber))
 	}
 	return strings.Join(lines, "\n")
 }
 
+// isLanePlaceholderTitle reports whether a title is the flow lane's
+// generated placeholder ("flow <name> step <id>") rather than a real
+// title; such titles yield to the issue title when the issue is known.
+func isLanePlaceholderTitle(title string) bool {
+	return strings.HasPrefix(title, "flow ") && strings.Contains(title, " step ")
+}
+
 func hydrateWorkerInputFromIssue(work workerInput, issue IssueDetail) workerInput {
 	fallbackTitle := buildDefaultIssueWorkerTitle(work.Repo, issue.Number)
-	if work.Title == "Worker run" || work.Title == fallbackTitle {
+	if work.Title == "Worker run" || work.Title == fallbackTitle || isLanePlaceholderTitle(work.Title) {
 		work.Title = issue.Title
 	}
 	work.IssueRepo = resolvedIssueRepo(work, issue)

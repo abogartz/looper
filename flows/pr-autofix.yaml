@@ -1,27 +1,39 @@
 name: pr-autofix
 trigger:
-  label: manual
+  label: looper:ready
 steps:
-  - id: spec
-    role: planner
-    prompt: prompts/planner.md
-    # model: swift
+  - id: triage
+    role: triager
+    runner: planner
+    artifact: ticket
+    prompt: prompts/triage.md
+    model: evo/swift
+  - id: architect
+    role: architect
+    runner: planner
+    artifact: ticket
+    needs: [triage]
+    when:
+      minSeverity: medium
+    prompt: prompts/architect.md
+    model: evo/nemochonk
   - id: implement
-    role: worker
-    needs: [spec]
+    role: fixer
+    runner: worker
+    needs: [triage, architect]
     prompt: prompts/worker.md
-    # model:
+    model: evo/swift
   - id: review
     role: reviewer
     needs: [implement]
     prompt: prompts/reviewer.md
-    # model: Nemochonk
+    model: evo/nemochonk
+    maxIterations: 3
   - id: fix
     role: fixer
     needs: [review]
     when:
       reviewOutcome: changes_requested
     prompt: prompts/fixer.md
-    # model:
+    model: evo/swift
     repeat: review
-    maxIterations: 3

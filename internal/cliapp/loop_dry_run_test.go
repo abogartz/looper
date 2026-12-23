@@ -1,6 +1,7 @@
 package cliapp
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func loopDryRunWorkflowPath(t *testing.T) string {
@@ -49,9 +51,18 @@ func TestLoopStartDryRunRoutesWithoutHTTP(t *testing.T) {
 			wantPR:       2,
 		},
 		{
-			name: "ticket",
+			name: "ticket labels",
 			args: []string{
-				"loop", "start", "--dry-run", "--event", "ticket",
+				"loop", "start", "--dry-run", "--event", "ticket", "--labels", "bug,severity:medium",
+				"--workflows", workflowPath, "--config", configPath, "--json",
+			},
+			wantWorkflow: "ticket",
+			wantSteps:    []string{"triage", "architect", "fixer", "arch-check", "reviewer"},
+		},
+		{
+			name: "ticket explicit severity",
+			args: []string{
+				"loop", "start", "--dry-run", "--event", "ticket", "--severity", "medium",
 				"--workflows", workflowPath, "--config", configPath, "--json",
 			},
 			wantWorkflow: "ticket",
@@ -82,6 +93,45 @@ func TestLoopStartDryRunRoutesWithoutHTTP(t *testing.T) {
 	}
 	if got := requests.Load(); got != 0 {
 		t.Fatalf("HTTP requests = %d, want 0", got)
+	}
+}
+
+func TestLoopStartDryRunTicketReferenceReadsGitHubLabels(t *testing.T) {
+	configPath := writeCLIConfig(t, "http://127.0.0.1:1", "")
+	var gotCommand string
+	var gotArgs []string
+	app := New(Deps{
+		LookPath: func(string) (string, error) {
+			return "/fake/gh", nil
+		},
+		RunCommand: func(_ context.Context, command string, args []string, _ time.Duration) (commandExecutionResult, error) {
+			gotCommand = command
+			gotArgs = append([]string(nil), args...)
+			return commandExecutionResult{Stdout: `{"labels":[{"name":"bug"},{"name":"severity:medium"}]}`}, nil
+		},
+	})
+
+	exitCode, stdout, stderr := runAppWithDeps(t, app, []string{
+		"loop", "start", "--dry-run", "--event", "ticket", "--ticket", "acme/looper#42",
+		"--workflows", loopDryRunWorkflowPath(t), "--config", configPath, "--json",
+	})
+	if exitCode != 0 {
+		t.Fatalf("Run() exit code = %d, want 0; stderr = %q", exitCode, stderr)
+	}
+	if gotCommand != "/fake/gh" {
+		t.Fatalf("command = %q, want /fake/gh", gotCommand)
+	}
+	wantArgs := []string{"issue", "view", "42", "--repo", "acme/looper", "--json", "labels,title"}
+	if !reflect.DeepEqual(gotArgs, wantArgs) {
+		t.Fatalf("gh args = %#v, want %#v", gotArgs, wantArgs)
+	}
+	var output loopStartDryRunOutput
+	if err := json.Unmarshal([]byte(stdout), &output); err != nil {
+		t.Fatalf("decode stdout %q: %v", stdout, err)
+	}
+	wantSteps := []string{"triage", "architect", "fixer", "arch-check", "reviewer"}
+	if output.Event.Severity != "medium" || !reflect.DeepEqual(output.Steps, wantSteps) {
+		t.Fatalf("unexpected dry-run output: %#v", output)
 	}
 }
 
@@ -116,7 +166,7 @@ func TestLoopStartDryRunFailsClosedWithoutHTTP(t *testing.T) {
 func TestLoopStartDryRunHumanOutputDoesNotNeedConfig(t *testing.T) {
 	missingConfig := filepath.Join(t.TempDir(), "missing-config.json")
 	exitCode, stdout, stderr := runApp(t,
-		"loop", "start", "--dry-run", "--event", "ticket",
+		"loop", "start", "--dry-run", "--event", "ticket", "--severity", "medium",
 		"--workflows", loopDryRunWorkflowPath(t), "--config", missingConfig,
 	)
 	if exitCode != 0 {

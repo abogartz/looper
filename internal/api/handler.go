@@ -42,6 +42,7 @@ import (
 	"github.com/nexu-io/looper/internal/storage"
 	"github.com/nexu-io/looper/internal/version"
 	"github.com/nexu-io/looper/internal/webhookforward"
+	"github.com/nexu-io/looper/internal/workflow"
 	pkgapi "github.com/nexu-io/looper/pkg/api"
 )
 
@@ -2213,6 +2214,8 @@ type activeRunView struct {
 	LastFailureReason *string            `json:"lastFailureReason,omitempty"`
 	ResumePolicy      *string            `json:"resumePolicy,omitempty"`
 	CurrentStep       *string            `json:"currentStep"`
+	FlowStep          *string            `json:"flowStep,omitempty"`
+	Seat              *string            `json:"seat,omitempty"`
 	StartedAt         *string            `json:"startedAt"`
 	AvailableAt       *string            `json:"availableAt,omitempty"`
 	EndedAt           *string            `json:"endedAt,omitempty"`
@@ -3678,6 +3681,20 @@ func isClosedLoopStatus(status string) bool {
 func decorateActiveRunView(view *activeRunView, loop storage.LoopRecord, latestQueue *storage.QueueItemRecord, latestRun *storage.RunRecord, now time.Time) {
 	if view.LoopStatus == "" {
 		view.LoopStatus = loop.Status
+	}
+	// Flow children carry their seat/step in loop metadata so `ps` can show
+	// who is working (triager/architect/fixer/...) instead of the runner
+	// role and its internal checkpoint name.
+	if loop.MetadataJSON != nil && strings.TrimSpace(*loop.MetadataJSON) != "" {
+		meta := map[string]any{}
+		if err := json.Unmarshal([]byte(*loop.MetadataJSON), &meta); err == nil {
+			if v, ok := meta["flowStep"].(string); ok && strings.TrimSpace(v) != "" {
+				view.FlowStep = &v
+			}
+			if v, ok := meta["seat"].(string); ok && strings.TrimSpace(v) != "" {
+				view.Seat = &v
+			}
+		}
 	}
 	view.DisplayStatus = view.Status
 	if latestQueue != nil {
@@ -5379,10 +5396,13 @@ func (h *Handler) buildPlannersCreateResponse(r *http.Request) (plannerCreateRes
 }
 
 type createFlowRequest struct {
-	ProjectID   *string `json:"projectId"`
-	Path        *string `json:"path"`
-	IssueNumber *int64  `json:"issueNumber"`
-	Force       *bool   `json:"force"`
+	ProjectID   *string  `json:"projectId"`
+	Path        *string  `json:"path"`
+	IssueNumber *int64   `json:"issueNumber"`
+	Force       *bool    `json:"force"`
+	Severity    *string  `json:"severity"`
+	Labels      []string `json:"labels"`
+	Title       *string  `json:"title"`
 }
 
 type flowCreateResponse struct {
@@ -5449,6 +5469,14 @@ func (h *Handler) buildFlowsCreateResponse(r *http.Request) (flowCreateResponse,
 	if err != nil {
 		return flowCreateResponse{}, apiError{code: pkgapi.ErrorCodeValidationFailed, status: http.StatusBadRequest, message: err.Error()}
 	}
+	severity, sevErr := workflow.ResolveSeverity(workflow.Event{Severity: derefString(body.Severity), Labels: workflow.LabelList(body.Labels)})
+	if sevErr != nil {
+		return flowCreateResponse{}, apiError{code: pkgapi.ErrorCodeValidationFailed, status: http.StatusBadRequest, message: sevErr.Error()}
+	}
+	// A missing severity is not an error: the triage step assigns one
+	// during the run (without overriding a user-set label) and the flow
+	// lane reads it back before evaluating severity gates. Invalid or
+	// conflicting severity input still fails above via ResolveSeverity.
 	target := domain.LoopTarget{TargetType: domain.LoopTargetTypeIssue, Repo: *repo, IssueNumber: *issueNumber}
 	if err := h.validateManualHoldBypassForLoopTarget(r.Context(), projectID, domain.LoopTypeFlow, target, derefBool(body.Force)); err != nil {
 		return flowCreateResponse{}, err
@@ -5459,12 +5487,16 @@ func (h *Handler) buildFlowsCreateResponse(r *http.Request) (flowCreateResponse,
 	defer unlockFlowTarget()
 	nowISO := eventlog.FormatJavaScriptISOString(h.now().UTC())
 	targetID := fmt.Sprintf("issue:%s:%d", *repo, *issueNumber)
-	metadata, err := json.Marshal(map[string]any{"manual": true, "flow": document.Name, "trigger": document.Trigger.Label, "issueNumber": *issueNumber})
+	flowMetadata := map[string]any{"manual": true, "flow": document.Name, "trigger": document.Trigger.Label, "issueNumber": *issueNumber}
+	if severity != "" {
+		flowMetadata["severity"] = severity
+	}
+	metadata, err := json.Marshal(flowMetadata)
 	if err != nil {
 		return flowCreateResponse{}, err
 	}
 	metadataJSON := string(metadata)
-	configJSON, err := json.Marshal(flow.Wrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir})
+	configJSON, err := json.Marshal(flow.Wrapper{Flow: document, State: flow.InitialState(document.Name), Dir: dir, Severity: severity, IssueTitle: strings.TrimSpace(derefString(body.Title))})
 	if err != nil {
 		return flowCreateResponse{}, err
 	}

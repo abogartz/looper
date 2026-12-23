@@ -1,11 +1,13 @@
 package cliapp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/nexu-io/looper/internal/workflow"
 	"github.com/spf13/cobra"
@@ -18,7 +20,7 @@ type loopStartDryRunOutput struct {
 	Steps    []string       `json:"steps"`
 }
 
-func loopStartDryRunPayload(cmd *cobra.Command) (json.RawMessage, error) {
+func (r *commandRuntime) loopStartDryRunPayload(ctx context.Context, cmd *cobra.Command) (json.RawMessage, error) {
 	eventKind := strings.TrimSpace(getStringFlag(cmd, "event"))
 	if eventKind != "pr" && eventKind != "ticket" {
 		return nil, fmt.Errorf("loop start --dry-run requires --event pr or --event ticket")
@@ -29,10 +31,22 @@ func loopStartDryRunPayload(cmd *cobra.Command) (json.RawMessage, error) {
 		return nil, fmt.Errorf("loop start --dry-run requires --workflows <path>")
 	}
 
-	input := workflow.Event{
-		Kind:   eventKind,
-		Author: strings.TrimSpace(getStringFlag(cmd, "author")),
+	ticketRef := strings.TrimSpace(getStringFlag(cmd, "ticket"))
+	if eventKind == "pr" && ticketRef != "" {
+		return nil, fmt.Errorf("--ticket cannot be used with --event pr")
 	}
+
+	input := workflow.Event{
+		Kind:     eventKind,
+		Author:   strings.TrimSpace(getStringFlag(cmd, "author")),
+		Severity: strings.TrimSpace(getStringFlag(cmd, "severity")),
+	}
+	for _, label := range strings.Split(getStringFlag(cmd, "labels"), ",") {
+		if label = strings.TrimSpace(label); label != "" {
+			input.Labels = append(input.Labels, label)
+		}
+	}
+
 	refText := strings.TrimSpace(getStringFlag(cmd, "pr"))
 	if eventKind == "pr" {
 		if refText == "" {
@@ -46,9 +60,24 @@ func loopStartDryRunPayload(cmd *cobra.Command) (json.RawMessage, error) {
 			return nil, fmt.Errorf("pull request number is out of range: %d", prNumber)
 		}
 		input.PR = int(prNumber)
-	} else if refText != "" {
-		return nil, fmt.Errorf("--pr cannot be used with --event ticket")
+	} else {
+		if refText != "" {
+			return nil, fmt.Errorf("--pr cannot be used with --event ticket")
+		}
+		if ticketRef != "" {
+			labels, err := r.fetchTicketLabels(ctx, ticketRef)
+			if err != nil {
+				return nil, err
+			}
+			input.Labels = append(input.Labels, labels...)
+		}
 	}
+
+	severity, err := workflow.ResolveSeverity(input)
+	if err != nil {
+		return nil, err
+	}
+	input.Severity = severity
 
 	data, err := os.ReadFile(workflowsPath)
 	if err != nil {
@@ -71,6 +100,43 @@ func loopStartDryRunPayload(cmd *cobra.Command) (json.RawMessage, error) {
 	return json.RawMessage(payload), nil
 }
 
+func (r *commandRuntime) fetchTicketLabels(ctx context.Context, ref string) (workflow.LabelList, error) {
+	labels, _, err := r.fetchTicketLabelsAndTitle(ctx, ref)
+	return labels, err
+}
+
+func (r *commandRuntime) fetchTicketLabelsAndTitle(ctx context.Context, ref string) (workflow.LabelList, string, error) {
+	repo, number, err := parsePullRequestRef(ref)
+	if err != nil {
+		return nil, "", fmt.Errorf("ticket reference must be <repo>#<number>")
+	}
+	ghPath, err := r.lookPath()("gh")
+	if err != nil {
+		return nil, "", fmt.Errorf("GitHub CLI (gh) not found: %w", err)
+	}
+	result, err := r.runCommand(ctx, ghPath, []string{
+		"issue", "view", fmt.Sprint(number), "--repo", repo, "--json", "labels,title",
+	}, 30*time.Second)
+	if err != nil {
+		return nil, "", fmt.Errorf("fetch ticket labels: %w", err)
+	}
+	if result.ExitCode != 0 {
+		message := strings.TrimSpace(result.Stderr)
+		if message == "" {
+			message = fmt.Sprintf("gh issue view exited with status %d", result.ExitCode)
+		}
+		return nil, "", fmt.Errorf("fetch ticket labels: %s", message)
+	}
+	var payload struct {
+		Labels workflow.LabelList `json:"labels"`
+		Title  string             `json:"title"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &payload); err != nil {
+		return nil, "", fmt.Errorf("decode ticket labels: %w", err)
+	}
+	return payload.Labels, payload.Title, nil
+}
+
 func writeHumanLoopDryRun(w io.Writer, payload json.RawMessage) error {
 	var data loopStartDryRunOutput
 	if err := json.Unmarshal(payload, &data); err != nil {
@@ -83,6 +149,9 @@ func writeHumanLoopDryRun(w io.Writer, payload json.RawMessage) error {
 	}
 	if data.Event.PR != 0 {
 		entries = append(entries, [2]any{"pr", data.Event.PR})
+	}
+	if data.Event.Severity != "" {
+		entries = append(entries, [2]any{"severity", data.Event.Severity})
 	}
 	entries = append(entries,
 		[2]any{"workflow", data.Workflow},

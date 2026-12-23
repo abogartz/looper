@@ -1915,3 +1915,45 @@ func TestUpdateLoopPreservesTerminatedLoop(t *testing.T) {
 		t.Fatalf("Loops.GetByID() = %#v, want terminated loop", persisted)
 	}
 }
+
+// TestBuildTicketArtifactPromptHasNoSpecRequirements pins the fix for the
+// missing architect note: ticket-artifact steps (triage, architect) must
+// get a clean prompt with no spec-file/branch requirements steering the
+// agent away from posting its note on the ticket.
+func TestBuildTicketArtifactPromptHasNoSpecRequirements(t *testing.T) {
+	issue := &checkpointIssue{Repo: "acme/scratch", IssueNumber: 18, Title: "add subtract", Body: "body text", URL: "https://example.test/issues/18"}
+	prompt := buildTicketArtifactPrompt(issue, "architect", "STEP PROMPT HERE")
+	for _, want := range []string{"architect step", "acme/scratch", "STEP PROMPT HERE", "gh issue comment", "LOOPER_HOST_CLI"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	for _, banned := range []string{"Spec path:", "Create or update the spec"} {
+		if strings.Contains(prompt, banned) {
+			t.Errorf("prompt contains spec requirement %q (ticket steps must not steer to a spec branch):\n%s", banned, prompt)
+		}
+	}
+}
+
+// TestExtractTicketNote pins the server-side fallback extraction: narration
+// before the note is dropped, a heading-less output publishes nothing.
+func TestExtractTicketNote(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "note only", in: "## Architecture\n\nbody", want: "## Architecture\n\nbody"},
+		{name: "narration then note", in: "I'll read the code now.\n## Architecture\n\nbody", want: "## Architecture\n\nbody"},
+		{name: "single hash heading", in: "narration\n# Architecture\n\nbody", want: "# Architecture\n\nbody"},
+		{name: "no heading publishes nothing", in: "Triage complete, posted at https://example.test/issues/1", want: ""},
+		{name: "empty", in: "", want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractTicketNote(tc.in); got != tc.want {
+				t.Errorf("extractTicketNote() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

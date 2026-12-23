@@ -16,10 +16,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Roles is the set of role names a flow step may bind to. These are the
-// roles the scheduler dispatches as queue items; coordinator/triage stays
-// discovery-driven and is not a flow step.
-var Roles = []string{"planner", "worker", "reviewer", "fixer"}
+// Roles is the set of role names a flow step may bind to. Core roles
+// (planner, worker, reviewer, fixer) name the queue runner that executes
+// the step. Seat names triager/architect (from pr-autofix) are also valid:
+// they execute on the planner runner unless the step sets Runner
+// explicitly. Coordinator stays discovery-driven and is not a flow step.
+var Roles = []string{"planner", "worker", "reviewer", "fixer", "triager", "architect"}
+
+// RunnerRoles is the set of queue runners a step may bind execution to via
+// Step.Runner (or implicitly via Step.Role for core roles).
+var RunnerRoles = []string{"planner", "worker", "reviewer", "fixer"}
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
@@ -60,6 +66,30 @@ type Step struct {
 	// A set value overrides the role default for every fresh run of this
 	// step; sticky retries still copy the predecessor's snapshot verbatim.
 	Model string `yaml:"model,omitempty" json:"model,omitempty"`
+	// Artifact selects where the step publishes its output. Empty is the
+	// default branch artifact; "ticket" means the step posts on the issue
+	// thread itself and creates no branch or PR (triage, architect).
+	Artifact string `yaml:"artifact,omitempty" json:"artifact,omitempty"`
+	// Runner pins which queue runner executes the step when Role names a
+	// seat (e.g. role fixer + runner worker for the implement step, while
+	// role fixer alone means the fixer runner). Empty means ExecutionRole
+	// derives the runner from Role.
+	Runner string `yaml:"runner,omitempty" json:"runner,omitempty"`
+}
+
+// ExecutionRole returns the queue runner that executes this step.
+// Triager/architect seats run on the planner runner; every other role
+// runs on itself unless Runner pins it explicitly.
+func (s Step) ExecutionRole() string {
+	if strings.TrimSpace(s.Runner) != "" {
+		return s.Runner
+	}
+	switch s.Role {
+	case "triager", "architect":
+		return "planner"
+	default:
+		return s.Role
+	}
 }
 
 // When is a step entry condition evaluated against engine observations.
@@ -67,6 +97,10 @@ type When struct {
 	// ReviewOutcome proceeds only when the last completed review step
 	// observed this outcome ("approved" or "changes_requested").
 	ReviewOutcome string `yaml:"reviewOutcome,omitempty" json:"reviewOutcome,omitempty"`
+	// MinSeverity proceeds only when the observed ticket severity ranks at
+	// or above this floor ("low", "medium", "high", or "critical"). A
+	// missing or unknown observed severity never satisfies the gate.
+	MinSeverity string `yaml:"minSeverity,omitempty" json:"minSeverity,omitempty"`
 }
 
 // Wrapper is the JSON envelope persisted in a flow loop's ConfigJSON: the
@@ -79,6 +113,15 @@ type Wrapper struct {
 	PRNumber int64  `json:"prNumber,omitempty"`
 	SpecPath string `json:"specPath,omitempty"`
 	Dir      string `json:"dir,omitempty"`
+	// Severity is the ticket severity resolved when the flow loop was
+	// created. The lane feeds it back as Observation.Severity so
+	// `when.minSeverity` gates evaluate against the severity the ticket
+	// carried at start time.
+	Severity string `json:"severity,omitempty"`
+	// IssueTitle is the ticket title captured when the flow loop was
+	// created; the implement step uses it as the PR title instead of a
+	// generated placeholder.
+	IssueTitle string `json:"issueTitle,omitempty"`
 }
 
 // Parse decodes and validates a flow document. promptCheck, when non-nil,
@@ -143,9 +186,20 @@ func (f Flow) Validate(promptCheck func(path string) error) error {
 		if step.Model != "" && strings.TrimSpace(step.Model) == "" {
 			return fmt.Errorf("%s (%s): model must not be blank", where, step.ID)
 		}
+		if step.Artifact != "" && step.Artifact != "ticket" {
+			return fmt.Errorf("%s (%s): artifact %q must be empty or \"ticket\"", where, step.ID, step.Artifact)
+		}
+		if step.Runner != "" && !validRunnerRole(step.Runner) {
+			return fmt.Errorf("%s (%s): runner %q must be one of %s", where, step.ID, step.Runner, strings.Join(RunnerRoles, ", "))
+		}
 		if step.When != nil && step.When.ReviewOutcome != "" &&
 			step.When.ReviewOutcome != OutcomeApproved && step.When.ReviewOutcome != OutcomeChangesRequested {
 			return fmt.Errorf("%s (%s): when.reviewOutcome must be %q or %q", where, step.ID, OutcomeApproved, OutcomeChangesRequested)
+		}
+		if step.When != nil && strings.TrimSpace(step.When.MinSeverity) != "" {
+			if _, ok := SeverityRank(step.When.MinSeverity); !ok {
+				return fmt.Errorf("%s (%s): when.minSeverity must be one of low, medium, high, critical", where, step.ID)
+			}
 		}
 		if promptCheck != nil {
 			if err := promptCheck(step.Prompt); err != nil {
@@ -165,6 +219,15 @@ func (f Flow) PromptPath(step Step) string {
 		return step.Prompt
 	}
 	return f.Dir + "/" + step.Prompt
+}
+
+func validRunnerRole(role string) bool {
+	for _, candidate := range RunnerRoles {
+		if role == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 func validRole(role string) bool {
