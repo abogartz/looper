@@ -96,6 +96,19 @@ func (e *ConfiguredExecutor) prepareHosting(ctx context.Context, input RunInput)
 	return runtime, nil
 }
 
+// expandHostCLIReferences rewrites env-var host-CLI references in an agent
+// prompt to the resolved absolute binary path. Non-interactive agent
+// permission gates match the literal command string; "$LOOPER_HOST_CLI"
+// never expands at match time, so instructed commands miss the allow rules
+// that pin the binary path and are auto-rejected.
+func expandHostCLIReferences(prompt, hostCLIPath string) string {
+	if strings.TrimSpace(hostCLIPath) == "" {
+		return prompt
+	}
+	prompt = strings.ReplaceAll(prompt, `"$LOOPER_HOST_CLI"`, hostCLIPath)
+	return strings.ReplaceAll(prompt, "$LOOPER_HOST_CLI", hostCLIPath)
+}
+
 func prepareHostingPaths(gitPath string) (dir string, env map[string]string, err error) {
 	dir, err = os.MkdirTemp("", "looper-agent-host-*")
 	if err != nil {

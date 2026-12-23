@@ -91,7 +91,7 @@ func agentContextShellQuote(value string) string {
 func HostingAgentContext(kind config.HostingIdentityKind, role, repo string, targetNumber int64) string {
 	parts := []string{
 		fmt.Sprintf("Hosting context: role=%s repository=%s. Use the trusted absolute CLI from LOOPER_HOST_CLI and the current execution's socket for hosting reads. Authentication is daemon-owned; no token, key, personal gh/tea login or SSH agent is available to you.", role, repo),
-		`Identity: "$LOOPER_HOST_CLI" host whoami. API commands below accept only repository-relative GET paths; they cannot select a different repository or host. --paginate returns one combined JSON collection with all supported pages, or an explicit error. A failed read or response-limit error is not an empty or clean result.`,
+		`Identity: "$LOOPER_HOST_CLI" host whoami. API commands below accept only repository-relative GET paths; they cannot select a different repository or host. --paginate returns one combined JSON collection with all supported pages, or an explicit error. A failed read or response-limit error is not an empty or clean result. Issue each host CLI command as its own standalone shell invocation; never chain host calls with && or ;.`,
 	}
 	hasPR := role != "planner" && targetNumber > 0
 	if role == "planner" && targetNumber > 0 {
