@@ -67,7 +67,12 @@ func flowLaneDocument(dir string) flow.Flow {
 
 func seedFlowLoop(t *testing.T, f flowLaneFixture, state flow.State) storage.LoopRecord {
 	t.Helper()
-	wrapper := flow.Wrapper{Flow: flowLaneDocument(f.dir), State: state, PRNumber: 14, Dir: f.dir}
+	return seedFlowLoopWithDoc(t, f, flowLaneDocument(f.dir), state)
+}
+
+func seedFlowLoopWithDoc(t *testing.T, f flowLaneFixture, doc flow.Flow, state flow.State) storage.LoopRecord {
+	t.Helper()
+	wrapper := flow.Wrapper{Flow: doc, State: state, PRNumber: 14, Dir: f.dir}
 	configBytes, err := json.Marshal(wrapper)
 	if err != nil {
 		t.Fatalf("json.Marshal() error = %v", err)
@@ -201,6 +206,61 @@ func TestFlowLaneChildrenAreManual(t *testing.T) {
 			}
 			if wrapper.State.ChildLoopID != child.ID {
 				t.Errorf("flow state childLoopId = %q, want %q", wrapper.State.ChildLoopID, child.ID)
+			}
+		})
+	}
+}
+
+// TestFlowLaneStepModelOverride pins the per-step model mechanism at the
+// scheduler boundary: a step with Model set puts that value in the queue
+// item payload (the runners resolve it via modelOverrideFromPayload), and a
+// step without Model omits the key so runners fall back to the role's
+// config-resolved default.
+func TestFlowLaneStepModelOverride(t *testing.T) {
+	cases := []struct {
+		name      string
+		model     string
+		wantModel string
+		wantSet   bool
+	}{
+		{name: "model set", model: "Nemochonk", wantModel: "Nemochonk", wantSet: true},
+		{name: "model absent", model: "", wantSet: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newFlowLaneFixture(t)
+			doc := flowLaneDocument(f.dir)
+			doc.Steps[2].Model = tc.model // review step
+			seedFlowLoopWithDoc(t, f, doc, flow.State{
+				Flow:       "pr-autofix",
+				Completed:  map[string]string{"spec": flow.OutcomeCompleted, "implement": flow.OutcomeCompleted},
+				Iterations: map[string]int{"spec": 1, "implement": 1},
+			})
+			input := defaultSchedulerTickInput{
+				Repos: f.repos,
+				Now:   func() time.Time { return time.Date(2026, time.December, 23, 12, 0, 0, 0, time.UTC) },
+			}
+			items, err := runFlowLane(ctx, input, f.project, "acme/scratch")
+			if err != nil {
+				t.Fatalf("runFlowLane() error = %v", err)
+			}
+			if len(items) != 1 {
+				t.Fatalf("runFlowLane() created %d queue items, want 1", len(items))
+			}
+			payload := map[string]any{}
+			if items[0].PayloadJSON == nil {
+				t.Fatalf("queue item has no payload")
+			}
+			if err := json.Unmarshal([]byte(*items[0].PayloadJSON), &payload); err != nil {
+				t.Fatalf("json.Unmarshal(payload) error = %v", err)
+			}
+			got, ok := payload["model"].(string)
+			if ok != tc.wantSet {
+				t.Fatalf("payload model key present = %v, want %v", ok, tc.wantSet)
+			}
+			if tc.wantSet && got != tc.wantModel {
+				t.Errorf("payload model = %q, want %q", got, tc.wantModel)
 			}
 		})
 	}

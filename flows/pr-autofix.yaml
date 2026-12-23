@@ -5,19 +5,23 @@ steps:
   - id: spec
     role: planner
     prompt: prompts/planner.md
+    # model: swift
   - id: implement
     role: worker
     needs: [spec]
     prompt: prompts/worker.md
+    # model:
   - id: review
     role: reviewer
     needs: [implement]
     prompt: prompts/reviewer.md
+    # model: Nemochonk
   - id: fix
     role: fixer
     needs: [review]
     when:
       reviewOutcome: changes_requested
     prompt: prompts/fixer.md
+    # model:
     repeat: review
     maxIterations: 3

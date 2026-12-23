@@ -230,6 +230,9 @@ func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, l
 	default:
 		return storage.LoopRecord{}, nil, fmt.Errorf("step %q of flow %q has unknown role %q", step.ID, document.Name, step.Role)
 	}
+	if step.Model != "" {
+		payload["model"] = step.Model
+	}
 	if err := input.Repos.Loops.Upsert(ctx, child); err != nil {
 		return storage.LoopRecord{}, nil, err
 	}

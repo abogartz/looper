@@ -1594,7 +1594,7 @@ func TestCreateRunContextCopiesPredecessorAgentSnapshotOnResume(t *testing.T) {
 		t.Fatal("loop = nil")
 	}
 
-	resumed, err := runner.createRunContext(context.Background(), *loop)
+	resumed, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -1653,7 +1653,7 @@ func TestCreateRunContextCopiesPredecessorAgentSnapshotOnFirstStepRetry(t *testi
 		t.Fatalf("Loops.GetByID() = (%#v, %v)", loop, err)
 	}
 
-	created, err := runner.createRunContext(context.Background(), *loop)
+	created, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -1704,7 +1704,7 @@ func TestCreateRunContextReplaysExecuteWhenResumeCheckpointParseStatusIsInvalid(
 		t.Fatal("loop = nil, want worker loop")
 	}
 
-	resumed, err := runner.createRunContext(context.Background(), *loop)
+	resumed, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}

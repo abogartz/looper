@@ -90,7 +90,7 @@ func TestCreateRunContextPreservesOwnerTokenAcrossPrepareProbeRediscovery(t *tes
 	if err != nil || loop == nil {
 		t.Fatalf("Loops.GetByID() = (%#v, %v)", loop, err)
 	}
-	created, err := runner.createRunContext(context.Background(), *loop)
+	created, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}

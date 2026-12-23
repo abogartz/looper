@@ -33,7 +33,7 @@ func TestCreateRunContextConcurrentDoubleCreateOneRunning(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := runner.createRunContext(context.Background(), loop)
+			_, err := runner.createRunContext(context.Background(), loop, nil)
 			results <- err
 		}()
 	}
@@ -92,7 +92,7 @@ func TestCreateRunContextTreatsActiveRunningRunAsRetryable(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable active-run error")
 	}

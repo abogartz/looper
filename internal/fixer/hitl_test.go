@@ -159,7 +159,7 @@ func TestFixerHITLParksResumesAndConsumesAnswer(t *testing.T) {
 	// Disabling HITL stops new asks, but must not revoke an already accepted
 	// operator answer or re-enable agent-side remote mutation during its resume.
 	runner.hitlEnabled = false
-	resume, err := runner.createRunContext(ctx, *persistedLoop)
+	resume, err := runner.createRunContext(ctx, *persistedLoop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext(resume) error = %v", err)
 	}
@@ -204,7 +204,7 @@ func TestFixerHITLParksResumesAndConsumesAnswer(t *testing.T) {
 	if err := fixture.repos.Runs.Upsert(ctx, crashedRun); err != nil {
 		t.Fatalf("Runs.Upsert(crashed repair) error = %v", err)
 	}
-	recovered, err := runner.createRunContext(ctx, *finishedLoop)
+	recovered, err := runner.createRunContext(ctx, *finishedLoop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext(consumed repair) error = %v", err)
 	}

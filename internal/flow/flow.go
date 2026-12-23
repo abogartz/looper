@@ -55,6 +55,11 @@ type Step struct {
 	// target of another step's Repeat. Default 3 when unset on a step that
 	// is repeated.
 	MaxIterations int `yaml:"maxIterations,omitempty" json:"maxIterations,omitempty"`
+	// Model pins the agent model for this step's runs. Empty means the
+	// role's config-resolved model is used (daemon config agent.<role>.model).
+	// A set value overrides the role default for every fresh run of this
+	// step; sticky retries still copy the predecessor's snapshot verbatim.
+	Model string `yaml:"model,omitempty" json:"model,omitempty"`
 }
 
 // When is a step entry condition evaluated against engine observations.
@@ -134,6 +139,9 @@ func (f Flow) Validate(promptCheck func(path string) error) error {
 		}
 		if step.MaxIterations < 0 {
 			return fmt.Errorf("%s (%s): maxIterations must not be negative", where, step.ID)
+		}
+		if step.Model != "" && strings.TrimSpace(step.Model) == "" {
+			return fmt.Errorf("%s (%s): model must not be blank", where, step.ID)
 		}
 		if step.When != nil && step.When.ReviewOutcome != "" &&
 			step.When.ReviewOutcome != OutcomeApproved && step.When.ReviewOutcome != OutcomeChangesRequested {

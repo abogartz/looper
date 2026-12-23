@@ -1088,7 +1088,7 @@ func (r *Runner) ProcessClaimedItem(ctx context.Context, queueItem storage.Queue
 	if err := r.revalidateRoutedWorkerClaim(ctx, *project, *loop, queueItem); err != nil {
 		return ProcessResult{}, err
 	}
-	resumedRun, err := r.createRunContext(ctx, *loop)
+	resumedRun, err := r.createRunContext(ctx, *loop, modelOverrideFromPayload(parseJSONObject(queueItem.PayloadJSON)))
 	if err != nil {
 		return ProcessResult{}, err
 	}
@@ -2523,7 +2523,7 @@ func parseIssueNumberFromTargetID(targetID string) int64 {
 	return value
 }
 
-func (r *Runner) createRunContext(ctx context.Context, loop storage.LoopRecord) (resumedRunContext, error) {
+func (r *Runner) createRunContext(ctx context.Context, loop storage.LoopRecord, modelOverride *string) (resumedRunContext, error) {
 	latestRun, err := r.repos.Runs.GetLatestByLoopID(ctx, loop.ID)
 	if err != nil {
 		return resumedRunContext{}, err
@@ -2569,7 +2569,7 @@ func (r *Runner) createRunContext(ctx context.Context, loop storage.LoopRecord) 
 	nowISO := r.nowISO()
 	encoded := mustMarshalJSON(workerCheckpoint{ResumePolicy: ternary(resumed, "advance_from_checkpoint", "replay_step"), Work: resumedCheckpoint.Work, ClaimedLockKey: resumedCheckpoint.ClaimedLockKey, Worktree: resumedCheckpoint.Worktree, Plan: resumedCheckpoint.Plan, Execution: resumedCheckpoint.Execution, Lifecycle: resumedCheckpoint.Lifecycle, Validation: resumedCheckpoint.Validation, PullRequest: resumedCheckpoint.PullRequest, SkipReason: resumedCheckpoint.SkipReason})
 	run := storage.RunRecord{ID: eventlog.NewEventID("run"), LoopID: loop.ID, Status: "running", CurrentStep: stringPtr(string(startStep)), LastCompletedStep: nil, CheckpointJSON: &encoded, StartedAt: nowISO, LastHeartbeatAt: &nowISO, CreatedAt: nowISO, UpdatedAt: nowISO}
-	snapshotJSON, err := r.agentSnapshotJSONForNewRun(latestRun, stickySnapshot)
+	snapshotJSON, err := r.agentSnapshotJSONForNewRun(latestRun, stickySnapshot, modelOverride)
 	if err != nil {
 		return resumedRunContext{}, err
 	}
@@ -4300,6 +4300,16 @@ func parseJSONObject(raw *string) map[string]any {
 	return decoded
 }
 
+// modelOverrideFromPayload returns the model pinned by a flow step (queue
+// payload key "model", written by the flow engine from step.model), or nil
+// when the key is absent or blank. nil means "use the role's config default".
+func modelOverrideFromPayload(payload map[string]any) *string {
+	if model := stringFromAnyDefault(payload["model"]); model != "" {
+		return &model
+	}
+	return nil
+}
+
 func mergeWorkerMetadata(metadata map[string]any, work workerInput) map[string]any {
 	workerMeta := map[string]any{}
 	if existing, ok := metadata["worker"].(map[string]any); ok {
@@ -4487,12 +4497,21 @@ func optionalString(value string) *string {
 	return &value
 }
 
-func (r *Runner) agentSnapshotJSONForNewRun(previous *storage.RunRecord, sticky bool) (*string, error) {
+// agentSnapshotJSONForNewRun freezes the run's agent identity. Precedence:
+// a sticky continuation copies the predecessor snapshot verbatim (model is
+// ignored, native resume depends on it); otherwise modelOverride (the flow
+// step's pinned model, from the queue payload) wins over the runner's
+// config-resolved default.
+func (r *Runner) agentSnapshotJSONForNewRun(previous *storage.RunRecord, sticky bool, modelOverride *string) (*string, error) {
 	var previousSnapshot *string
 	if previous != nil {
 		previousSnapshot = previous.AgentSnapshotJSON
 	}
-	snapshotJSON, legacyResume, err := config.ResolveRunAgentSnapshotJSON(previousSnapshot, sticky, r.agentRuntime, r.agentModel, r.agentProfileID)
+	model := r.agentModel
+	if modelOverride != nil {
+		model = modelOverride
+	}
+	snapshotJSON, legacyResume, err := config.ResolveRunAgentSnapshotJSON(previousSnapshot, sticky, r.agentRuntime, model, r.agentProfileID)
 	if err != nil {
 		return nil, err
 	}

@@ -1382,7 +1382,7 @@ func TestDiscoverPullRequestsResumesPausedNoopResolveLoopWhenFixItemsChange(t *t
 	if persisted == nil || persisted.Status != "queued" || persisted.NextRunAt == nil {
 		t.Fatalf("loop = %#v, want queued loop after changed fix items", persisted)
 	}
-	resumed, err := runner.createRunContext(context.Background(), *persisted)
+	resumed, err := runner.createRunContext(context.Background(), *persisted, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -1530,7 +1530,7 @@ func TestDiscoverPullRequestsResumesPausedRiskyConflictLoopWhenFixItemsChange(t 
 	if err != nil {
 		t.Fatalf("Loops.GetByID() error = %v", err)
 	}
-	resumed, err := runner.createRunContext(context.Background(), *persisted)
+	resumed, err := runner.createRunContext(context.Background(), *persisted, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -5450,7 +5450,7 @@ func TestProcessClaimedItemMarksRunFailedWhenOwnershipCheckErrorsBeforeStart(t *
 		}
 	}
 
-	resumed, err := runner.createRunContext(context.Background(), loop)
+	resumed, err := runner.createRunContext(context.Background(), loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() retry error = %v", err)
 	}
@@ -5645,7 +5645,7 @@ func TestCreateRunContextTreatsLegacyMarkerlessRunAsRetryable(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable legacy markerless error")
 	}
@@ -5680,7 +5680,7 @@ func TestCreateRunContextInterruptsLegacyMarkerlessRunAfterGrace(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	created, err := runner.createRunContext(context.Background(), loop)
+	created, err := runner.createRunContext(context.Background(), loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -5713,7 +5713,7 @@ func TestCreateRunContextTreatsFreshMarkerlessRunAsRetryable(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable fresh-run error")
 	}
@@ -5745,7 +5745,7 @@ func TestCreateRunContextTreatsRunningAgentExecutionAsRetryable(t *testing.T) {
 		t.Fatalf("AgentExecutions.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable active-run error")
 	}
@@ -5780,7 +5780,7 @@ func TestCreateRunContextTreatsFreshPreStartRunAsRetryable(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable pre-start error")
 	}
@@ -5815,7 +5815,7 @@ func TestCreateRunContextInterruptsStalePreStartRun(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	created, err := runner.createRunContext(context.Background(), loop)
+	created, err := runner.createRunContext(context.Background(), loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -5857,7 +5857,7 @@ func TestCreateRunContextTreatsOlderActiveAgentExecutionAsRetryable(t *testing.T
 		t.Fatalf("AgentExecutions.Upsert(terminal) error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable active-run error")
 	}
@@ -5897,7 +5897,7 @@ func TestCreateRunContextTreatsMarkerlessRunWithTerminalAgentExecutionAsRetryabl
 		t.Fatalf("AgentExecutions.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable markerless active-run error")
 	}
@@ -6047,7 +6047,7 @@ func TestCreateRunContextPreservesMarkerlessRunDespiteStartedEvent(t *testing.T)
 		t.Fatalf("Events.Append() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable markerless active-run error")
 	}
@@ -6082,7 +6082,7 @@ func TestCreateRunContextTreatsDurablyStartedRunAsRetryableWhenEventMissing(t *t
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable started-run error")
 	}
@@ -6124,7 +6124,7 @@ func TestCreateRunContextTreatsLegacyStartedRunAsRetryable(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	_, err := runner.createRunContext(context.Background(), loop)
+	_, err := runner.createRunContext(context.Background(), loop, nil)
 	if err == nil {
 		t.Fatal("createRunContext() error = nil, want retryable legacy started-run error")
 	}
@@ -6153,7 +6153,7 @@ func TestCreateRunContextInterruptsLegacyStaleStartedMarker(t *testing.T) {
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	created, err := runner.createRunContext(context.Background(), loop)
+	created, err := runner.createRunContext(context.Background(), loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -6187,7 +6187,7 @@ func TestCreateRunContextInterruptsResumedRunWithStaleStartMarker(t *testing.T) 
 		t.Fatalf("Runs.Upsert() error = %v", err)
 	}
 
-	created, err := runner.createRunContext(context.Background(), loop)
+	created, err := runner.createRunContext(context.Background(), loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -6448,7 +6448,7 @@ func TestCreateRunContextRewindsToPrepareWhenPostRepairResumeCheckpointParseStat
 		t.Fatal("loop = nil, want fixer loop")
 	}
 
-	resumed, err := runner.createRunContext(context.Background(), *loop)
+	resumed, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
@@ -6537,7 +6537,7 @@ func TestCreateRunContextRestartsFromDiscoverForRediscoverableCheckpoint(t *test
 		t.Fatal("loop = nil, want fixer loop")
 	}
 
-	resumed, err := runner.createRunContext(context.Background(), *loop)
+	resumed, err := runner.createRunContext(context.Background(), *loop, nil)
 	if err != nil {
 		t.Fatalf("createRunContext() error = %v", err)
 	}
