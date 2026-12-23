@@ -1823,6 +1823,12 @@ func TestBuildPullRequestBodyUsesBareClosingReferenceForSameRepo(t *testing.T) {
 	if strings.Contains(body, "Closes nexu-io/looper#27") {
 		t.Fatalf("body = %q, want unqualified same-repo closing reference", body)
 	}
+	// Trailer contract: derived Issue URL immediately before Closes at the
+	// end of the body, even when the caller supplied no URL.
+	wantSuffix := "Issue URL: https://github.com/nexu-io/looper/issues/27\n\nCloses #27"
+	if !strings.HasSuffix(body, wantSuffix) {
+		t.Fatalf("body = %q, want trailer suffix %q", body, wantSuffix)
+	}
 }
 
 func TestHydrateWorkerInputFromIssueInfersIssueRepoFromURL(t *testing.T) {

@@ -3952,11 +3952,20 @@ func buildPullRequestBody(work workerInput, plan *checkpointPlan, execution *che
 	if work.IssueNumber > 0 {
 		lines = append(lines, "", "Issue: "+formatIssueReference(firstNonEmpty(work.IssueRepo, work.Repo), work.IssueNumber))
 	}
-	if work.IssueURL != "" {
-		lines = append(lines, "", fmt.Sprintf("Issue URL: %s", work.IssueURL))
-	}
 	if work.SpecPath != "" {
 		lines = append(lines, "", fmt.Sprintf("Spec: %s", work.SpecPath))
+	}
+	// Trailer: Issue URL immediately before Closes, always emitted for
+	// issue-targeted runs. The URL is derived from repo+number when the
+	// caller did not supply one (lane/hydrate paths normally provide it).
+	issueURL := strings.TrimSpace(work.IssueURL)
+	if issueURL == "" && work.IssueNumber > 0 {
+		if repo := firstNonEmpty(work.IssueRepo, work.Repo); strings.TrimSpace(repo) != "" {
+			issueURL = fmt.Sprintf("https://github.com/%s/issues/%d", strings.TrimSpace(repo), work.IssueNumber)
+		}
+	}
+	if issueURL != "" {
+		lines = append(lines, "", fmt.Sprintf("Issue URL: %s", issueURL))
 	}
 	if work.IssueNumber > 0 {
 		lines = append(lines, "", "Closes "+formatIssueClosingReference(work.Repo, work.IssueRepo, work.IssueNumber))
