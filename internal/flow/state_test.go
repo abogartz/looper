@@ -333,8 +333,8 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if architect.When == nil || architect.When.MinSeverity != "medium" {
 		t.Errorf("architect when = %#v, want minSeverity medium", architect.When)
 	}
-	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk" {
-		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, evo/nemochonk (smart model guides swift implement)", architect)
+	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk#low" {
+		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, evo/nemochonk#low (smart model guides swift implement)", architect)
 	}
 	if doc.Steps[2].Role != "fixer" || doc.Steps[2].ExecutionRole() != "worker" || doc.Steps[2].Model != "evo/swift" {
 		t.Errorf("implement step = %#v, want seat fixer on worker runner, evo/swift", doc.Steps[2])
@@ -342,8 +342,8 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if doc.Steps[4].Role != "fixer" || doc.Steps[4].ExecutionRole() != "fixer" {
 		t.Errorf("fix step = %#v, want seat fixer on fixer runner (default, no runner pin)", doc.Steps[4])
 	}
-	if doc.Steps[3].Model != "evo/nemochonk" {
-		t.Errorf("review model = %q, want evo/nemochonk", doc.Steps[3].Model)
+	if doc.Steps[3].Model != "evo/nemochonk#low" {
+		t.Errorf("review model = %q, want evo/nemochonk#low", doc.Steps[3].Model)
 	}
 	if doc.Steps[4].Model != "evo/swift" {
 		t.Errorf("fix model = %q, want evo/swift", doc.Steps[4].Model)
