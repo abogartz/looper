@@ -333,8 +333,17 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if architect.When == nil || architect.When.MinSeverity != "medium" {
 		t.Errorf("architect when = %#v, want minSeverity medium", architect.When)
 	}
-	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk#low" {
-		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, evo/nemochonk#low (smart model guides swift implement)", architect)
+	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk" {
+		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, base model evo/nemochonk", architect)
+	}
+	if got := architect.EffectiveModel("medium"); got != "evo/nemochonk#high" {
+		t.Errorf("architect effective model (medium) = %q, want evo/nemochonk#high", got)
+	}
+	if got := architect.EffectiveModel("low"); got != "evo/nemochonk#low" {
+		t.Errorf("architect effective model (low) = %q, want evo/nemochonk#low", got)
+	}
+	if got := architect.EffectiveModel(""); got != "evo/nemochonk#high" {
+		t.Errorf("architect effective model (missing severity) = %q, want default evo/nemochonk#high", got)
 	}
 	if doc.Steps[2].Role != "fixer" || doc.Steps[2].ExecutionRole() != "worker" || doc.Steps[2].Model != "evo/swift" {
 		t.Errorf("implement step = %#v, want seat fixer on worker runner, evo/swift", doc.Steps[2])
@@ -342,8 +351,11 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if doc.Steps[4].Role != "fixer" || doc.Steps[4].ExecutionRole() != "fixer" {
 		t.Errorf("fix step = %#v, want seat fixer on fixer runner (default, no runner pin)", doc.Steps[4])
 	}
-	if doc.Steps[3].Model != "evo/nemochonk#low" {
-		t.Errorf("review model = %q, want evo/nemochonk#low", doc.Steps[3].Model)
+	if got := doc.Steps[3].EffectiveModel("critical"); got != "evo/nemochonk#xhigh" {
+		t.Errorf("review effective model (critical) = %q, want evo/nemochonk#xhigh", got)
+	}
+	if got := doc.Steps[3].EffectiveModel("low"); got != "evo/nemochonk#low" {
+		t.Errorf("review effective model (low) = %q, want evo/nemochonk#low", got)
 	}
 	if doc.Steps[4].Model != "evo/swift" {
 		t.Errorf("fix model = %q, want evo/swift", doc.Steps[4].Model)
@@ -424,8 +436,14 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 		t.Fatalf("steps = %d, want 1 review-only step", len(doc.Steps))
 	}
 	step := doc.Steps[0]
-	if step.ID != "review" || step.Role != "reviewer" || step.ExecutionRole() != "reviewer" || step.Model != "evo/nemochonk#low" {
-		t.Errorf("review step = %#v, want reviewer on evo/nemochonk#low", step)
+	if step.ID != "review" || step.Role != "reviewer" || step.ExecutionRole() != "reviewer" || step.Model != "evo/nemochonk" {
+		t.Errorf("review step = %#v, want reviewer on base model evo/nemochonk", step)
+	}
+	if got := step.EffectiveModel(""); got != "evo/nemochonk#low" {
+		t.Errorf("trusted review effective model (missing severity) = %q, want default evo/nemochonk#low", got)
+	}
+	if got := step.EffectiveModel("high"); got != "evo/nemochonk#xhigh" {
+		t.Errorf("trusted review effective model (high) = %q, want evo/nemochonk#xhigh", got)
 	}
 }
 
@@ -456,13 +474,55 @@ func TestParseRepoMyPRReviewFlow(t *testing.T) {
 		t.Fatalf("steps = %d, want review+fix", len(doc.Steps))
 	}
 	review, fix := doc.Steps[0], doc.Steps[1]
-	if review.ID != "review" || review.Role != "reviewer" || review.Model != "evo/nemochonk#low" || review.MaxIterations != 3 {
-		t.Errorf("review step = %#v, want reviewer evo/nemochonk#low maxIterations 3 (repeat cap lives on the repeat target)", review)
+	if review.ID != "review" || review.Role != "reviewer" || review.Model != "evo/nemochonk" || review.MaxIterations != 3 {
+		t.Errorf("review step = %#v, want reviewer base model evo/nemochonk maxIterations 3 (repeat cap lives on the repeat target)", review)
+	}
+	if got := review.EffectiveModel("medium"); got != "evo/nemochonk#high" {
+		t.Errorf("my-pr review effective model (medium) = %q, want evo/nemochonk#high", got)
+	}
+	if got := review.EffectiveModel(""); got != "evo/nemochonk#low" {
+		t.Errorf("my-pr review effective model (missing severity) = %q, want default evo/nemochonk#low", got)
 	}
 	if fix.ID != "fix" || fix.Role != "fixer" || fix.ExecutionRole() != "fixer" || fix.Model != "evo/swift" || fix.Repeat != "review" {
 		t.Errorf("fix step = %#v, want fixer seat on fixer runner, evo/swift, repeat review", fix)
 	}
 	if fix.When == nil || fix.When.ReviewOutcome != OutcomeChangesRequested {
 		t.Errorf("fix when = %#v, want reviewOutcome changes_requested", fix.When)
+	}
+}
+
+// TestEffectiveModel pins severity-based model selection: exact tier hits,
+// case-insensitive keys, default for missing/unknown severity, plain model
+// fallback when a tier/default entry is absent or blank.
+func TestEffectiveModel(t *testing.T) {
+	step := Step{Model: "base", ModelBySeverity: map[string]string{
+		"low": "L", "medium": "M", "high": "H", "critical": "X", "default": "D",
+	}}
+	cases := []struct {
+		severity string
+		want     string
+	}{
+		{severity: "low", want: "L"},
+		{severity: "MEDIUM", want: "M"},
+		{severity: "high", want: "H"},
+		{severity: "critical", want: "X"},
+		{severity: "", want: "D"},
+		{severity: "urgent", want: "D"},
+	}
+	for _, tc := range cases {
+		if got := step.EffectiveModel(tc.severity); got != tc.want {
+			t.Errorf("EffectiveModel(%q) = %q, want %q", tc.severity, got, tc.want)
+		}
+	}
+	if got := (Step{Model: "base"}).EffectiveModel("high"); got != "base" {
+		t.Errorf("EffectiveModel without map = %q, want base", got)
+	}
+	blankTier := Step{Model: "base", ModelBySeverity: map[string]string{"low": " ", "default": "D"}}
+	if got := blankTier.EffectiveModel("low"); got != "D" {
+		t.Errorf("EffectiveModel with blank tier = %q, want default D", got)
+	}
+	noDefault := Step{Model: "base", ModelBySeverity: map[string]string{"low": "L"}}
+	if got := noDefault.EffectiveModel("high"); got != "base" {
+		t.Errorf("EffectiveModel without default = %q, want base", got)
 	}
 }

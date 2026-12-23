@@ -16,7 +16,13 @@ steps:
     when:
       minSeverity: medium
     prompt: prompts/architect.md
-    model: evo/nemochonk#low
+    model: evo/nemochonk
+    modelBySeverity:
+      low: evo/nemochonk#low
+      medium: evo/nemochonk#high
+      high: evo/nemochonk#xhigh
+      critical: evo/nemochonk#xhigh
+      default: evo/nemochonk#high
   - id: implement
     role: fixer
     runner: worker
@@ -27,7 +33,13 @@ steps:
     role: reviewer
     needs: [implement]
     prompt: prompts/reviewer.md
-    model: evo/nemochonk#low
+    model: evo/nemochonk
+    modelBySeverity:
+      low: evo/nemochonk#low
+      medium: evo/nemochonk#high
+      high: evo/nemochonk#xhigh
+      critical: evo/nemochonk#xhigh
+      default: evo/nemochonk#high
     maxIterations: 3
   - id: fix
     role: fixer

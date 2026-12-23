@@ -80,6 +80,28 @@ type Step struct {
 	// role fixer alone means the fixer runner). Empty means ExecutionRole
 	// derives the runner from Role.
 	Runner string `yaml:"runner,omitempty" json:"runner,omitempty"`
+	// ModelBySeverity optionally pins the model per ticket severity
+	// (keys low/medium/high/critical, plus default for missing/unknown).
+	// The lane selects at step start from the flow's frozen severity, so
+	// effort policy lives in flow config, not base code. Absent entries
+	// fall back to Model.
+	ModelBySeverity map[string]string `yaml:"modelBySeverity,omitempty" json:"modelBySeverity,omitempty"`
+}
+
+// EffectiveModel returns the model pin for a step at a given ticket
+// severity: the severity-specific entry when present, else the default
+// entry, else the step's plain Model.
+func (s Step) EffectiveModel(severity string) string {
+	if len(s.ModelBySeverity) > 0 {
+		key := strings.ToLower(strings.TrimSpace(severity))
+		if value := strings.TrimSpace(s.ModelBySeverity[key]); value != "" {
+			return value
+		}
+		if value := strings.TrimSpace(s.ModelBySeverity["default"]); value != "" {
+			return value
+		}
+	}
+	return s.Model
 }
 
 // ExecutionRole returns the queue runner that executes this step.
@@ -200,6 +222,16 @@ func (f Flow) Validate(promptCheck func(path string) error) error {
 		}
 		if step.Model != "" && strings.TrimSpace(step.Model) == "" {
 			return fmt.Errorf("%s (%s): model must not be blank", where, step.ID)
+		}
+		for key, value := range step.ModelBySeverity {
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "low", "medium", "high", "critical", "default":
+			default:
+				return fmt.Errorf("%s (%s): modelBySeverity key %q must be one of low, medium, high, critical, default", where, step.ID, key)
+			}
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("%s (%s): modelBySeverity[%q] must not be blank", where, step.ID, key)
+			}
 		}
 		if step.Artifact != "" && step.Artifact != "ticket" {
 			return fmt.Errorf("%s (%s): artifact %q must be empty or \"ticket\"", where, step.ID, step.Artifact)

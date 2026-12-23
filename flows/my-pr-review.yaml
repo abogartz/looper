@@ -6,7 +6,13 @@ steps:
   - id: review
     role: reviewer
     prompt: prompts/reviewer.md
-    model: evo/nemochonk#low
+    model: evo/nemochonk
+    modelBySeverity:
+      low: evo/nemochonk#low
+      medium: evo/nemochonk#high
+      high: evo/nemochonk#xhigh
+      critical: evo/nemochonk#xhigh
+      default: evo/nemochonk#low
     maxIterations: 3
   - id: fix
     role: fixer

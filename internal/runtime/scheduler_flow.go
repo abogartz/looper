@@ -147,7 +147,7 @@ func startNextFlowStep(ctx context.Context, input defaultSchedulerTickInput, loo
 	if err != nil {
 		return nil, fmt.Errorf("step %q prompt %s unreadable: %w", step.ID, document.PromptPath(step), err)
 	}
-	child, payload, err := createFlowStepChild(ctx, input, loop, document, step, repo, issueNumber, wrapper.PRNumber, wrapper.SpecPath, wrapper.IssueTitle, string(prompt), nowISO)
+	child, payload, err := createFlowStepChild(ctx, input, loop, document, step, repo, issueNumber, wrapper.PRNumber, wrapper.SpecPath, wrapper.IssueTitle, wrapper.Severity, string(prompt), nowISO)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func startNextFlowStep(ctx context.Context, input defaultSchedulerTickInput, loo
 // (planner, worker) target the flow's issue; PR-targeted steps (reviewer,
 // fixer) require the PR number the worker step recorded, and fail loudly
 // when it is missing because that means the flow document is wrong.
-func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, step flow.Step, repo string, issueNumber, prNumber int64, specPath, issueTitle, prompt, nowISO string) (storage.LoopRecord, map[string]any, error) {
+func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, loop storage.LoopRecord, document flow.Flow, step flow.Step, repo string, issueNumber, prNumber int64, specPath, issueTitle, severity, prompt, nowISO string) (storage.LoopRecord, map[string]any, error) {
 	seq, err := input.Repos.Loops.AllocateSeq(ctx)
 	if err != nil {
 		return storage.LoopRecord{}, nil, err
@@ -246,8 +246,8 @@ func createFlowStepChild(ctx context.Context, input defaultSchedulerTickInput, l
 	default:
 		return storage.LoopRecord{}, nil, fmt.Errorf("step %q of flow %q has unknown role %q (runner %q)", step.ID, document.Name, step.Role, step.ExecutionRole())
 	}
-	if step.Model != "" {
-		payload["model"] = step.Model
+	if model := step.EffectiveModel(severity); strings.TrimSpace(model) != "" {
+		payload["model"] = model
 	}
 	if err := input.Repos.Loops.Upsert(ctx, child); err != nil {
 		return storage.LoopRecord{}, nil, err
