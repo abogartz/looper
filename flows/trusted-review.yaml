@@ -6,10 +6,10 @@ steps:
   - id: review
     role: reviewer
     prompt: prompts/reviewer.md
-    model: evo/nemochonk
+    model: evo/swift
     modelBySeverity:
-      low: evo/nemochonk#low
-      medium: evo/nemochonk#high
-      high: evo/nemochonk#xhigh
-      critical: evo/nemochonk#xhigh
-      default: evo/nemochonk#low
+      low: evo/swift
+      medium: evo/nemochonk#low
+      high: evo/nemochonk#low
+      critical: evo/nemochonk#low
+      default: evo/swift

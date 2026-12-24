@@ -333,17 +333,17 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if architect.When == nil || architect.When.MinSeverity != "medium" {
 		t.Errorf("architect when = %#v, want minSeverity medium", architect.When)
 	}
-	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk" {
-		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, base model evo/nemochonk", architect)
+	if architect.Role != "architect" || architect.ExecutionRole() != "planner" || architect.Artifact != "ticket" || architect.Model != "evo/nemochonk#low" {
+		t.Errorf("architect step = %#v, want seat architect on planner runner, artifact ticket, base model evo/nemochonk#low", architect)
 	}
-	if got := architect.EffectiveModel("medium"); got != "evo/nemochonk#high" {
-		t.Errorf("architect effective model (medium) = %q, want evo/nemochonk#high", got)
+	if got := architect.EffectiveModel("medium"); got != "evo/nemochonk#low" {
+		t.Errorf("architect effective model (medium) = %q, want evo/nemochonk#low", got)
 	}
 	if got := architect.EffectiveModel("low"); got != "evo/nemochonk#low" {
 		t.Errorf("architect effective model (low) = %q, want evo/nemochonk#low", got)
 	}
-	if got := architect.EffectiveModel(""); got != "evo/nemochonk#high" {
-		t.Errorf("architect effective model (missing severity) = %q, want default evo/nemochonk#high", got)
+	if got := architect.EffectiveModel(""); got != "evo/nemochonk#low" {
+		t.Errorf("architect effective model (missing severity) = %q, want default evo/nemochonk#low", got)
 	}
 	if doc.Steps[2].Role != "fixer" || doc.Steps[2].ExecutionRole() != "worker" || doc.Steps[2].Model != "evo/swift" {
 		t.Errorf("implement step = %#v, want seat fixer on worker runner, evo/swift", doc.Steps[2])
@@ -351,11 +351,11 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	if doc.Steps[4].Role != "fixer" || doc.Steps[4].ExecutionRole() != "fixer" {
 		t.Errorf("fix step = %#v, want seat fixer on fixer runner (default, no runner pin)", doc.Steps[4])
 	}
-	if got := doc.Steps[3].EffectiveModel("critical"); got != "evo/nemochonk#xhigh" {
-		t.Errorf("review effective model (critical) = %q, want evo/nemochonk#xhigh", got)
+	if got := doc.Steps[3].EffectiveModel("critical"); got != "evo/nemochonk#low" {
+		t.Errorf("review effective model (critical) = %q, want evo/nemochonk#low", got)
 	}
-	if got := doc.Steps[3].EffectiveModel("low"); got != "evo/nemochonk#low" {
-		t.Errorf("review effective model (low) = %q, want evo/nemochonk#low", got)
+	if got := doc.Steps[3].EffectiveModel("low"); got != "evo/swift" {
+		t.Errorf("review effective model (low) = %q, want evo/swift", got)
 	}
 	if doc.Steps[4].Model != "evo/swift" {
 		t.Errorf("fix model = %q, want evo/swift", doc.Steps[4].Model)
@@ -375,7 +375,7 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	// ported from pr-autofix so they cannot silently drift away again.
 	wantPromptText := map[string][]string{
 		"prompts/triage.md":    {"spec:incomplete", "only" /* placeholder replaced below */},
-		"prompts/architect.md": {"Footguns", "LOOPER_HOST_CLI"},
+		"prompts/architect.md": {"Footguns", "architect bot"},
 		"prompts/reviewer.md":  {"Delta rounds"},
 		"prompts/fixer.md":     {"refuse with a good reason"},
 	}
@@ -436,14 +436,14 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 		t.Fatalf("steps = %d, want 1 review-only step", len(doc.Steps))
 	}
 	step := doc.Steps[0]
-	if step.ID != "review" || step.Role != "reviewer" || step.ExecutionRole() != "reviewer" || step.Model != "evo/nemochonk" {
-		t.Errorf("review step = %#v, want reviewer on base model evo/nemochonk", step)
+	if step.ID != "review" || step.Role != "reviewer" || step.ExecutionRole() != "reviewer" || step.Model != "evo/swift" {
+		t.Errorf("review step = %#v, want reviewer on base model evo/swift", step)
 	}
-	if got := step.EffectiveModel(""); got != "evo/nemochonk#low" {
-		t.Errorf("trusted review effective model (missing severity) = %q, want default evo/nemochonk#low", got)
+	if got := step.EffectiveModel(""); got != "evo/swift" {
+		t.Errorf("trusted review effective model (missing severity) = %q, want default evo/swift", got)
 	}
-	if got := step.EffectiveModel("high"); got != "evo/nemochonk#xhigh" {
-		t.Errorf("trusted review effective model (high) = %q, want evo/nemochonk#xhigh", got)
+	if got := step.EffectiveModel("high"); got != "evo/nemochonk#low" {
+		t.Errorf("trusted review effective model (high) = %q, want evo/nemochonk#low", got)
 	}
 }
 
@@ -474,14 +474,14 @@ func TestParseRepoMyPRReviewFlow(t *testing.T) {
 		t.Fatalf("steps = %d, want review+fix", len(doc.Steps))
 	}
 	review, fix := doc.Steps[0], doc.Steps[1]
-	if review.ID != "review" || review.Role != "reviewer" || review.Model != "evo/nemochonk" || review.MaxIterations != 3 {
-		t.Errorf("review step = %#v, want reviewer base model evo/nemochonk maxIterations 3 (repeat cap lives on the repeat target)", review)
+	if review.ID != "review" || review.Role != "reviewer" || review.Model != "evo/nemochonk#low" || review.MaxIterations != 3 {
+		t.Errorf("review step = %#v, want reviewer base model evo/nemochonk#low maxIterations 3 (repeat cap lives on the repeat target)", review)
 	}
-	if got := review.EffectiveModel("medium"); got != "evo/nemochonk#high" {
-		t.Errorf("my-pr review effective model (medium) = %q, want evo/nemochonk#high", got)
+	if got := review.EffectiveModel("medium"); got != "evo/nemochonk#low" {
+		t.Errorf("my-pr review effective model (medium) = %q, want evo/nemochonk#low", got)
 	}
-	if got := review.EffectiveModel(""); got != "evo/nemochonk#low" {
-		t.Errorf("my-pr review effective model (missing severity) = %q, want default evo/nemochonk#low", got)
+	if got := review.EffectiveModel(""); got != "evo/swift" {
+		t.Errorf("my-pr review effective model (missing severity) = %q, want default evo/swift", got)
 	}
 	if fix.ID != "fix" || fix.Role != "fixer" || fix.ExecutionRole() != "fixer" || fix.Model != "evo/swift" || fix.Repeat != "review" {
 		t.Errorf("fix step = %#v, want fixer seat on fixer runner, evo/swift, repeat review", fix)
