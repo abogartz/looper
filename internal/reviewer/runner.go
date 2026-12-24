@@ -5388,7 +5388,7 @@ func (r *Runner) runPublishStep(ctx context.Context, input stepInput) (reviewerC
 			if err := r.applyVerifiedReviewSideEffects(ctx, input, checkpoint, detail, found); err != nil {
 				return checkpoint, err
 			}
-			if err := r.recordPublishedReviewProgress(ctx, input, pending, pendingReviewEvent(pending)); err != nil {
+			if err := r.recordPublishedReviewProgress(ctx, input, pending, verifiedReviewEventForRecord(found, pending)); err != nil {
 				return checkpoint, err
 			}
 			return checkpoint, nil
@@ -5541,7 +5541,7 @@ func (r *Runner) runPublishStep(ctx context.Context, input stepInput) (reviewerC
 	if err := r.applyVerifiedReviewSideEffects(ctx, input, checkpoint, detail, markerResult); err != nil {
 		return checkpoint, err
 	}
-	if err := r.recordPublishedReviewProgress(ctx, input, pending, pendingReviewEvent(pending)); err != nil {
+	if err := r.recordPublishedReviewProgress(ctx, input, pending, verifiedReviewEventForRecord(markerResult, pending)); err != nil {
 		return checkpoint, err
 	}
 	return checkpoint, nil
@@ -7216,6 +7216,18 @@ func pendingReviewEvent(pending pendingReviewCheckpoint) ReviewEvent {
 		return pending.Event
 	}
 	return reviewEventAgentNative
+}
+
+// verifiedReviewEventForRecord returns the GitHub review event to persist for
+// a verified agent-native publication so flow gates map it 1:1. The pending
+// checkpoint's event is the AGENT_NATIVE placeholder that triggers marker
+// verification, not the published event, so prefer the verified marker's event
+// and fall back to the placeholder only when verification produced none.
+func verifiedReviewEventForRecord(marker ReviewMarkerResult, pending pendingReviewCheckpoint) ReviewEvent {
+	if marker.Event != "" {
+		return marker.Event
+	}
+	return pendingReviewEvent(pending)
 }
 
 func hasPendingReviewMarkerMiss(checkpoint reviewerCheckpoint) bool {

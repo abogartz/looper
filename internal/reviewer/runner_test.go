@@ -14629,3 +14629,75 @@ func (f *fakeGitGateway) ReadPullRequestDiff(_ context.Context, _, _, _ string) 
 	}
 	return "diff --git a/app.go b/app.go\n@@ -1 +1,2 @@\n-old\n+new\n+more\n", nil
 }
+
+func TestVerifiedReviewEventForRecord(t *testing.T) {
+	t.Parallel()
+	pending := pendingReviewCheckpoint{Event: reviewEventAgentNative}
+	if got := verifiedReviewEventForRecord(ReviewMarkerResult{Found: true, Event: ReviewEventRequestChanges}, pending); got != ReviewEventRequestChanges {
+		t.Fatalf("verifiedReviewEventForRecord() = %q, want REQUEST_CHANGES", got)
+	}
+	if got := verifiedReviewEventForRecord(ReviewMarkerResult{}, pending); got != reviewEventAgentNative {
+		t.Fatalf("verifiedReviewEventForRecord() = %q, want AGENT_NATIVE fallback", got)
+	}
+}
+
+func TestRunPublishStepRecordsVerifiedGitHubEventForAgentNativeReview(t *testing.T) {
+	t.Parallel()
+	fixture := newRunnerFixture(t)
+	repo := "acme/looper"
+	prNumber := int64(42)
+	nowISO := fixture.nowISO()
+	target := "pr:acme/looper:42"
+	metadata := `{"loop":{"iterationCount":0}}`
+	loop := storage.LoopRecord{
+		ID: "loop_native_event_record", Seq: 119, ProjectID: "project_1", Type: "reviewer",
+		TargetType: "pull_request", TargetID: &target, Repo: &repo, PRNumber: &prNumber,
+		Status: "running", MetadataJSON: &metadata, CreatedAt: nowISO, UpdatedAt: nowISO,
+	}
+	if err := fixture.repos.Loops.Upsert(context.Background(), loop); err != nil {
+		t.Fatalf("upsert loop: %v", err)
+	}
+	cfg, err := config.DefaultConfig(t.TempDir())
+	if err != nil {
+		t.Fatalf("DefaultConfig: %v", err)
+	}
+	runner := New(Options{
+		DB: fixture.coordinator.DB(), Repos: fixture.repos, GitHub: &fakeGitHubGateway{
+			reviewMarkerEvent:   ReviewEventRequestChanges,
+			reviewMarkerOutcome: "blocking",
+		},
+		Git: &fakeGitGateway{}, Logger: fixture.logger, Now: fixture.now,
+		LoopConfig: cfg.Roles.Reviewer.Behavior.Loop, CustomInstructions: &cfg,
+		ReviewEvents: cfg.Roles.Reviewer.Behavior.ReviewEvents,
+	})
+	project, err := fixture.repos.Projects.GetByID(context.Background(), "project_1")
+	if err != nil || project == nil {
+		t.Fatalf("Projects.GetByID() = (%#v, %v)", project, err)
+	}
+	_, err = runner.runPublishStep(context.Background(), stepInput{
+		Project: *project, Loop: loop, Run: storage.RunRecord{ID: "run_native_event_record"},
+		Repo: repo, PRNumber: prNumber,
+		Checkpoint: reviewerCheckpoint{
+			Detail:   &checkpointDetail{HeadRefName: "feature/review-me", BaseRefName: "main", HeadSHA: "abc123", State: "OPEN"},
+			Snapshot: &checkpointSnapshot{HeadSHA: "abc123"},
+			PendingReview: &pendingReviewCheckpoint{
+				HeadSHA: "abc123", IdempotencyKey: "idem-native-event-record", Event: reviewEventAgentNative,
+				Summary: "median fails even-length and empty inputs", Outcome: "blocking",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("runPublishStep() error = %v", err)
+	}
+	updated, getErr := fixture.repos.Loops.GetByID(context.Background(), loop.ID)
+	if getErr != nil || updated == nil {
+		t.Fatalf("after publish = (%#v, %v)", updated, getErr)
+	}
+	meta := parseJSONObject(updated.MetadataJSON)
+	if got, _ := stringFromAny(meta["lastReviewEvent"]); got != string(ReviewEventRequestChanges) {
+		t.Fatalf("lastReviewEvent = %q, want REQUEST_CHANGES (meta=%v)", got, meta)
+	}
+	if got, _ := stringFromAny(meta["lastPublishedHeadSha"]); got != "abc123" {
+		t.Fatalf("lastPublishedHeadSha = %q, want abc123", got)
+	}
+}
