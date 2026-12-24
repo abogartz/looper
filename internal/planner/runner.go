@@ -103,6 +103,18 @@ type ListOpenIssuesInput struct {
 	Labels      []string
 }
 
+type IssueCommentInput struct {
+	Repo        string
+	IssueNumber int64
+	Body        string
+	CWD         string
+}
+
+type IssueCommentResult struct {
+	ID  int64
+	URL string
+}
+
 type ViewIssueInput struct {
 	Repo        string
 	IssueNumber int64
@@ -177,6 +189,7 @@ type GitHubGateway interface {
 	ViewIssue(context.Context, ViewIssueInput) (IssueDetail, error)
 	GetCurrentUserLogin(context.Context, string) (string, error)
 	AddIssueAssignees(context.Context, IssueAssigneesInput) error
+	CreateIssueComment(context.Context, IssueCommentInput) (IssueCommentResult, error)
 	ListOpenPullRequests(context.Context, ListOpenPullRequestsInput) ([]PullRequestSummary, error)
 	ViewPullRequest(context.Context, ViewPullRequestInput) (PullRequestDetail, error)
 	CreatePullRequest(context.Context, CreatePullRequestInput) (CreatePullRequestResult, error)
@@ -1980,12 +1993,13 @@ func extractTicketNote(stdout string) string {
 	return note
 }
 
-// publishTicketArtifactComment is the server-side fallback for
-// ticket-artifact steps whose agent could not post its own note (planner
-// hosting is read-only and the trusted host CLI is permission-gated in
-// non-interactive runs). It posts the note extracted from the agent's
-// final output with plain gh, skipping when a comment with the same
-// heading already exists on the ticket.
+// publishTicketArtifactComment is the server-side publisher for
+// ticket-artifact steps: agents emit the note as final output and never
+// post it themselves (in-agent gh would post as the operator, and the
+// trusted host CLI is permission-gated in non-interactive runs). It
+// posts via the identity-bound GitHub gateway (triager bot), skipping
+// when a comment with the same heading already exists on the ticket;
+// plain gh remains only for setups with no gateway wired.
 func (r *Runner) publishTicketArtifactComment(ctx context.Context, input stepInput, checkpoint plannerCheckpoint) error {
 	if checkpoint.WriteSpec == nil || checkpoint.Issue == nil {
 		return nil
@@ -1999,13 +2013,19 @@ func (r *Runner) publishTicketArtifactComment(ctx context.Context, input stepInp
 	if repo == "" || issueNumber <= 0 {
 		return nil
 	}
-	ghPath, err := exec.LookPath("gh")
-	if err != nil {
-		return fmt.Errorf("find gh for ticket comment publish: %w", err)
-	}
 	heading := strings.TrimSpace(strings.SplitN(note, "\n", 2)[0])
-	if heading != "" && r.ticketCommentExists(ctx, ghPath, repo, issueNumber, heading) {
+	ghPath, ghErr := exec.LookPath("gh")
+	if heading != "" && ghErr == nil && r.ticketCommentExists(ctx, ghPath, repo, issueNumber, heading) {
 		return nil
+	}
+	if r.github != nil {
+		if _, err := r.github.CreateIssueComment(ctx, IssueCommentInput{Repo: repo, IssueNumber: issueNumber, Body: note, CWD: input.Project.RepoPath}); err != nil {
+			return fmt.Errorf("publish ticket comment for %s#%d via triager bot: %w", repo, issueNumber, err)
+		}
+		return nil
+	}
+	if ghErr != nil {
+		return fmt.Errorf("find gh for ticket comment publish: %w", ghErr)
 	}
 	cmd := exec.CommandContext(ctx, ghPath, "issue", "comment", strconv.FormatInt(issueNumber, 10), "--repo", repo, "--body-file", "-")
 	cmd.Stdin = strings.NewReader(note)
@@ -2051,7 +2071,11 @@ func buildTicketArtifactPrompt(issue *checkpointIssue, flowStep, stepPrompt stri
 		parts = append(parts, "Issue body:\n"+issue.Body)
 	}
 	parts = append(parts, "Step instructions:\n"+stepPrompt)
-	parts = append(parts, "Publish your output exactly as the step instructions say: one GitHub issue comment via plain `gh issue comment` from your shell. Posting that comment is pre-approved: do not ask permission and do not run exploratory commands such as --help first. NEVER run $LOOPER_HOST_CLI or any host/trusted-hosting command: in this non-interactive run those requests are auto-rejected and will fail, and planner hosting cannot write comments anyway. If plain gh posting fails, your final output will be published on the ticket automatically, so make your final output ONLY the full note text starting with its ## heading — no narration before or after it. Do not write files, commit, or open pull requests.")
+	botName := "triager bot"
+	if strings.EqualFold(strings.TrimSpace(flowStep), "architect") {
+		botName = "architect bot"
+	}
+	parts = append(parts, "Do not post the note yourself and do not probe the CLI with --help or exploratory commands: the daemon publishes your final output on the ticket as the "+botName+", so make your final output ONLY the full note text starting with its ## heading - no narration before or after it. Do not write files, commit, or open pull requests.")
 	return strings.Join(parts, "\n\n")
 }
 

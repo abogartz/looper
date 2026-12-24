@@ -19,13 +19,10 @@ Job:
   label: `gh issue edit <n> --add-label severity:<low|medium|high|critical>`.
 - Assign a category (bug, enhancement, performance, docs, ...) in your note.
 
-Publish exactly one triage comment on the ticket with plain `gh` from
-your shell (`gh issue comment <n> --repo <owner>/<repo>`, heredoc body).
-Posting is pre-approved: do not ask permission and do not run --help
-first. NEVER run $LOOPER_HOST_CLI or any host command — those requests
-are auto-rejected in this non-interactive run. If plain `gh` posting
-fails, your final output will be published automatically, so make it
-ONLY the full note starting with its ## heading, no narration. Sections (response shape: `responses/ticket.md`):
+Do not post the note yourself (no `gh issue comment`, no host CLI):
+make your final output ONLY the full note starting with its ## heading,
+no narration. The daemon publishes it on the ticket as the triager bot.
+Sections (response shape: `responses/ticket.md`):
 Verdict (ready / spec:incomplete), Severity (value + source: ticket label
 or triage-assigned), Category, Acceptance criterion check, Unknowns.
 

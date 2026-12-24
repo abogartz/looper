@@ -630,3 +630,28 @@ func TestExternalChangesRequestedAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestDeriveFlowStepOutcomeReviewerMapsGitHubEvents(t *testing.T) {
+	t.Parallel()
+	step := flow.Step{Role: "reviewer"}
+	if got := step.ExecutionRole(); got != "reviewer" {
+		t.Fatalf("ExecutionRole() = %q, want reviewer", got)
+	}
+	childWithEvent := func(event string) storage.LoopRecord {
+		meta := `{"lastReviewEvent":"` + event + `"}`
+		return storage.LoopRecord{MetadataJSON: &meta}
+	}
+	for _, tc := range []struct {
+		event string
+		want  string
+	}{
+		{"REQUEST_CHANGES", flow.OutcomeChangesRequested},
+		{"APPROVE", flow.OutcomeApproved},
+		{"COMMENT", flow.OutcomeCompleted},
+		{"AGENT_NATIVE", flow.OutcomeCompleted},
+	} {
+		if got := deriveFlowStepOutcome(childWithEvent(tc.event), step, nil); got != tc.want {
+			t.Fatalf("deriveFlowStepOutcome(lastReviewEvent=%q) = %q, want %q", tc.event, got, tc.want)
+		}
+	}
+}

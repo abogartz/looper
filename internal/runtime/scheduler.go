@@ -1038,6 +1038,36 @@ func (a plannerGitHubAdapter) AddIssueAssignees(ctx context.Context, input plann
 	}
 	return a.gateway.AddIssueAssignees(ctx, githubinfra.IssueAssigneesInput{Repo: input.Repo, IssueNumber: input.IssueNumber, Assignees: input.Assignees, CWD: input.CWD})
 }
+func (a plannerGitHubAdapter) CreateIssueComment(ctx context.Context, input planner.IssueCommentInput) (planner.IssueCommentResult, error) {
+	if client, ok, err := a.plane(ctx, input.Repo, input.CWD); ok || err != nil {
+		if err != nil {
+			return planner.IssueCommentResult{}, err
+		}
+		comment, err := client.CreateIssueComment(ctx, forge.CreateCommentInput{IssueNumber: input.IssueNumber, Body: input.Body})
+		if err != nil {
+			return planner.IssueCommentResult{}, err
+		}
+		return planner.IssueCommentResult{ID: comment.ID, URL: comment.HTMLURL}, nil
+	}
+	if client, ok, err := a.forgejo(ctx, input.Repo, input.CWD); ok || err != nil {
+		if err != nil {
+			return planner.IssueCommentResult{}, err
+		}
+		comment, err := client.CreateIssueComment(ctx, forge.CreateCommentInput{IssueNumber: input.IssueNumber, Body: input.Body})
+		if err != nil {
+			return planner.IssueCommentResult{}, err
+		}
+		return planner.IssueCommentResult{ID: comment.ID, URL: comment.HTMLURL}, nil
+	}
+	if a.gateway == nil {
+		return planner.IssueCommentResult{}, fmt.Errorf("github gateway is not configured")
+	}
+	created, err := a.gateway.CreateIssueComment(ctx, githubinfra.IssueCommentInput{Repo: input.Repo, IssueNumber: input.IssueNumber, Body: input.Body, CWD: input.CWD})
+	if err != nil {
+		return planner.IssueCommentResult{}, err
+	}
+	return planner.IssueCommentResult{ID: created.ID, URL: created.URL}, nil
+}
 
 func networkPolicyUsers(users []githubinfra.GitHubUser) []networkpolicy.GitHubUser {
 	if users == nil {

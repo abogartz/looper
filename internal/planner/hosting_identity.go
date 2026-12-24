@@ -18,6 +18,18 @@ func (r *Runner) bindClaimedHostingIdentity(ctx context.Context, item storage.Qu
 			projectID = loop.ProjectID
 		}
 	}
+	// Architect steps post as the architext bot, not the triager bot the
+	// whole planner role otherwise uses. Until an architext identity is
+	// configured, fall through to the planner (triager) binding.
+	if stringFromAnyDefault(parseJSONObject(item.PayloadJSON)["flowStep"]) == "architect" {
+		resolved, selected, err := config.ResolveNamedHostingIdentity(r.customInstructions, projectID, "architect", "architect")
+		if err != nil {
+			return nil, err
+		}
+		if selected {
+			return hostingidentity.BindResolved(ctx, resolved)
+		}
+	}
 	return hostingidentity.Bind(ctx, r.customInstructions, projectID, "planner")
 }
 

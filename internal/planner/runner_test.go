@@ -1707,6 +1707,8 @@ type fakeGitHubGateway struct {
 	addReviewerCalls   []PullRequestReviewersInput
 	addAssigneeCalls   []IssueAssigneesInput
 	addAssigneeErr     error
+	createCommentCalls []IssueCommentInput
+	createCommentErr   error
 	login              string
 	loginErr           error
 	loginCalls         int
@@ -1788,6 +1790,13 @@ func (f *fakeGitHubGateway) AddPullRequestLabels(_ context.Context, input PullRe
 func (f *fakeGitHubGateway) AddPullRequestReviewers(_ context.Context, input PullRequestReviewersInput) error {
 	f.addReviewerCalls = append(f.addReviewerCalls, input)
 	return nil
+}
+func (f *fakeGitHubGateway) CreateIssueComment(_ context.Context, input IssueCommentInput) (IssueCommentResult, error) {
+	f.createCommentCalls = append(f.createCommentCalls, input)
+	if f.createCommentErr != nil {
+		return IssueCommentResult{}, f.createCommentErr
+	}
+	return IssueCommentResult{ID: int64(len(f.createCommentCalls)), URL: "https://example.test/comment"}, nil
 }
 
 type fakeGitGateway struct {
@@ -1923,7 +1932,7 @@ func TestUpdateLoopPreservesTerminatedLoop(t *testing.T) {
 func TestBuildTicketArtifactPromptHasNoSpecRequirements(t *testing.T) {
 	issue := &checkpointIssue{Repo: "acme/scratch", IssueNumber: 18, Title: "add subtract", Body: "body text", URL: "https://example.test/issues/18"}
 	prompt := buildTicketArtifactPrompt(issue, "architect", "STEP PROMPT HERE")
-	for _, want := range []string{"architect step", "acme/scratch", "STEP PROMPT HERE", "gh issue comment", "LOOPER_HOST_CLI"} {
+	for _, want := range []string{"architect step", "acme/scratch", "STEP PROMPT HERE", "architect bot"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt missing %q:\n%s", want, prompt)
 		}

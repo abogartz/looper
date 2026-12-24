@@ -68,7 +68,29 @@ func ResolveHostingIdentity(cfg Config, projectID, role string) (resolved Resolv
 	if !selected {
 		return resolved, false, nil
 	}
-	resolved = ResolvedHostingIdentity{Name: name, ProjectID: projectID, Role: role}
+	return resolveNamedHostingIdentity(cfg, projectID, role, name)
+}
+
+// ResolveNamedHostingIdentity resolves a hosting identity directly by its
+// configured name, for per-step bots that have no role of their own (the
+// architext identity behind architect steps). selected=false means no
+// identity with that name is configured; callers fall back gracefully.
+func ResolveNamedHostingIdentity(cfg Config, projectID, role, name string) (ResolvedHostingIdentity, bool, error) {
+	projectID = strings.TrimSpace(projectID)
+	role = strings.TrimSpace(role)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ResolvedHostingIdentity{}, false, nil
+	}
+	if _, ok := cfg.Identities[name]; !ok {
+		return ResolvedHostingIdentity{}, false, nil
+	}
+	return resolveNamedHostingIdentity(cfg, projectID, role, name)
+}
+
+func resolveNamedHostingIdentity(cfg Config, projectID, role, name string) (ResolvedHostingIdentity, bool, error) {
+	resolved := ResolvedHostingIdentity{Name: name, ProjectID: projectID, Role: role}
+	project := findConfiguredProject(cfg.Projects, projectID)
 	if project == nil {
 		return resolved, true, fmt.Errorf("hosting identity %q: project %q is not configured", name, projectID)
 	}
