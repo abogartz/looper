@@ -689,7 +689,7 @@ func (r *commandRuntime) reviewCreate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("--loop and --no-loop are mutually exclusive")
 	}
 	loopEnabled := false
-	loopSetting := "false"
+	loopSetting := "default"
 	if noLoop {
 		loopEnabled = false
 		loopSetting = "false"
@@ -704,8 +704,12 @@ func (r *commandRuntime) reviewCreate(cmd *cobra.Command, args []string) error {
 		}
 
 		metadata := map[string]any{
-			"manual":        true,
-			"followUpdates": loopEnabled,
+			"manual": true,
+		}
+		// Omit followUpdates unless explicitly flagged: absent lets the
+		// server apply reviewerConfig.Loop.EnabledByDefault (true).
+		if loopFlagChanged || cmd.Flags().Changed("no-loop") {
+			metadata["followUpdates"] = loopEnabled
 		}
 		reviewEvents := map[string]any{}
 		policy := config.ReviewerReviewEventsConfig{Clean: config.ReviewerReviewEventComment, Blocking: config.ReviewerReviewEventComment}
@@ -775,6 +779,12 @@ func (r *commandRuntime) fixCreate(cmd *cobra.Command, args []string) error {
 			return nil, err
 		}
 
+		metadata := map[string]any{
+			"manual": true,
+		}
+		if loopFlagChanged || cmd.Flags().Changed("no-loop") {
+			metadata["followUpdates"] = loopEnabled
+		}
 		body := map[string]any{
 			"projectId":  projectID,
 			"type":       "fixer",
@@ -783,10 +793,7 @@ func (r *commandRuntime) fixCreate(cmd *cobra.Command, args []string) error {
 			"prNumber":   prNumber,
 			"status":     "running",
 			"force":      getBoolFlag(cmd, "force"),
-			"metadata": map[string]any{
-				"manual":        true,
-				"followUpdates": loopEnabled,
-			},
+			"metadata":   metadata,
 		}
 
 		return r.postJSON(ctx, "/api/v1/loops", body)

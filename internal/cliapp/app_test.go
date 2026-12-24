@@ -138,8 +138,8 @@ func TestFixCreateAcceptsNumericPRRefFromCurrentProject(t *testing.T) {
 			if got, want := metadata["manual"], true; got != want {
 				t.Fatalf("body.metadata.manual = %#v, want %#v", got, want)
 			}
-			if got, want := metadata["followUpdates"], false; got != want {
-				t.Fatalf("body.metadata.followUpdates = %#v, want %#v", got, want)
+			if got, ok := metadata["followUpdates"]; ok {
+				t.Fatalf("body.metadata.followUpdates = %#v, want absent (server default applies)", got)
 			}
 			writeEnvelope(t, w, pkgapi.Success("req_loop", map[string]any{"id": "loop_fix_1", "projectId": "project_1", "repo": "acme/looper", "prNumber": 123, "status": "queued"}))
 		default:
@@ -4298,8 +4298,8 @@ func TestReviewCreateAcceptsNumericPRRefFromCurrentProject(t *testing.T) {
 			if got, want := metadata["manual"], true; got != want {
 				t.Fatalf("body.metadata.manual = %#v, want %#v", got, want)
 			}
-			if got, want := metadata["followUpdates"], false; got != want {
-				t.Fatalf("body.metadata.followUpdates = %#v, want %#v", got, want)
+			if got, ok := metadata["followUpdates"]; ok {
+				t.Fatalf("body.metadata.followUpdates = %#v, want absent (server default applies)", got)
 			}
 			writeEnvelope(t, w, pkgapi.Success("req_loop", map[string]any{"id": "loop_1", "projectId": "project_1", "repo": "acme/looper", "prNumber": 123, "status": "running"}))
 		default:
