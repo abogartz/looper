@@ -2299,8 +2299,9 @@ func (r *Runner) runOpenPRStep(ctx context.Context, input stepInput) (workerChec
 		return checkpoint, nil
 	}
 	disclosureAgent, disclosureModel := r.disclosureIdentity(input.Run)
+	prTitle := semanticPRTitle(IssueDetail{Title: work.Title, URL: work.IssueURL})
 	created, err := r.github.CreatePullRequest(ctx, CreatePullRequestInput{
-		Repo: work.Repo, HeadBranch: worktree.Branch, BaseBranch: work.BaseBranch, Title: work.Title,
+		Repo: work.Repo, HeadBranch: worktree.Branch, BaseBranch: work.BaseBranch, Title: prTitle,
 		Body: r.stampPullRequestDisclosure(input.Run, buildPullRequestBody(work, checkpoint.Plan, checkpoint.Execution)),
 		CWD:  input.Project.RepoPath, DisclosureAgent: disclosureAgent, DisclosureModel: disclosureModel,
 	})
