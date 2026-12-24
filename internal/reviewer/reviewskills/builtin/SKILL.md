@@ -9,8 +9,11 @@ Read this file, then read every always-required referenced file below before rev
 
 Do not treat skill selection as a scope reduction: if no specialty skill matches, still complete the base review using this looper-review method. Apply the disposition schema, publish split, and repair-frontier contracts from the Looper reviewer prompt; this skill does not restate those execution contracts.
 
+Precedence: the Looper reviewer prompt governs scope. This skill adds review method, never scope. If the prompt's light-pass rule applies, it overrides the breadth of the procedure below.
+
 ## Procedure
 
+0. Scope check: if the Looper reviewer prompt's light-pass rule applies (docs-only diff, or at most 3 files with no behavior-changing code), the light pass governs: limit inspection to the diff and the linked acceptance criteria, skip the breadth of steps 3-6, and read only the references that pass requires. Otherwise proceed with the full method below.
 1. Understand stated intent from the PR seed, title/body, linked spec, and stated goals/non-goals.
 2. Enumerate in-scope changed files/ranges with local Git at the seeded base/head SHAs. Do not shrink that set because a specialty skill matches.
 3. Read the surrounding context needed to judge each change (callers, tests, contracts, lifecycle).

@@ -17,7 +17,7 @@ func FormatIndex(entries []Entry) string {
 	b.WriteString("Review method skills:\n")
 	b.WriteString("Every listed skill MUST be read from the given absolute paths before reviewing.\n")
 	b.WriteString("required: true means the skill had to exist; required: false means it was optional and present. Do not skip a listed skill.\n")
-	b.WriteString("Skill selection does not shrink review scope; complete the full review using the resolved methods listed below.")
+	b.WriteString("Skill selection does not shrink review scope; complete the full review using the resolved methods listed below. The Looper reviewer prompt governs scope: if its light-pass rule applies (docs-only diff, or at most 3 files with no behavior-changing code), the light pass overrides these skills' procedure breadth; a skill adds review method, never scope.")
 	for _, entry := range entries {
 		if entry.Name == "looper-review" {
 			b.WriteString(" If no specialty skill matches, still complete the base review using looper-review.")
