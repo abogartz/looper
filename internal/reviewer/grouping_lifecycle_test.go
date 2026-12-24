@@ -222,11 +222,6 @@ func TestGroupedReviewUsesConfiguredGuidance(t *testing.T) {
 		t.Run(tc.phase, func(t *testing.T) {
 			t.Parallel()
 			runner, input, github, agent := groupedReviewLifecycleFixture(t)
-			skillPath := filepath.Join(t.TempDir(), "SKILL.md")
-			if err := os.WriteFile(skillPath, []byte("---\nname: project-review\ndescription: Project review method\n---\nCheck the project contract.\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			runner.projectRoleConfig.Roles.Reviewer.Skills = config.ReviewerSkillsConfig{Mode: config.ReviewerSkillsModeReplace, Required: []string{skillPath}}
 			custom := "Audit project-specific compatibility requirements."
 			runner.customInstructions.Instructions.Enabled = true
 			runner.customInstructions.Roles.Reviewer.Instructions = "Superseded global review guidance."
@@ -241,13 +236,13 @@ func TestGroupedReviewUsesConfiguredGuidance(t *testing.T) {
 				t.Fatalf("starts = %d, want two groups and final review", len(agent.starts))
 			}
 			for _, start := range agent.starts[:2] {
-				for _, want := range []string{skillPath, "required: true", "Every listed skill MUST be read", custom, "Phase: " + tc.phase, tc.instruction, "Review scope: changed_files", "Do not publish", "Review only these paths"} {
+				for _, want := range []string{custom, "Phase: " + tc.phase, tc.instruction, "Review scope: changed_files", "Do not publish", "Review only these paths"} {
 					if !strings.Contains(start.Prompt, want) {
 						t.Errorf("group prompt missing %q", want)
 					}
 				}
-				if strings.Contains(start.Prompt, "Superseded global review guidance") || strings.Contains(start.Prompt, "name: looper-review") {
-					t.Error("group prompt ignored configured instruction/skill replacement")
+				if strings.Contains(start.Prompt, "Superseded global review guidance") {
+					t.Error("group prompt ignored configured instruction replacement")
 				}
 			}
 		})

@@ -37,7 +37,6 @@ import (
 	"github.com/nexu-io/looper/internal/reviewengagement"
 	"github.com/nexu-io/looper/internal/reviewer/automerge"
 	"github.com/nexu-io/looper/internal/reviewer/criteria"
-	"github.com/nexu-io/looper/internal/reviewer/reviewskills"
 	"github.com/nexu-io/looper/internal/storage"
 	"github.com/nexu-io/looper/internal/version"
 	"github.com/nexu-io/looper/internal/worktreesafety"
@@ -5015,42 +5014,8 @@ func (r *Runner) runReviewStep(ctx context.Context, input stepInput) (reviewerCh
 		return checkpoint, fmt.Errorf("resolve run agent identity: %w", err)
 	}
 	lastPublishedHeadSHA, _ := stringFromAny(parseJSONObject(input.Loop.MetadataJSON)["lastPublishedHeadSha"])
-	var skillBundle *reviewskills.Bundle
-	defer func() { skillBundle.Close() }()
-	skillsCfg := config.ReviewerSkillsConfig{Mode: config.ReviewerSkillsModeExtend}
-	if r.projectRoleConfig != nil {
-		skillsCfg = config.ProjectRoleConfigs(*r.projectRoleConfig, input.Project.ID).Reviewer.Skills
-	}
-	userHome, homeErr := os.UserHomeDir()
-	if homeErr != nil {
-		return checkpoint, failureclass.WithBoundary(fmt.Errorf("resolve reviewer skills: %w", homeErr), failureclass.BoundaryConfig)
-	}
-	resolvedSkills, err := reviewskills.Resolve(reviewskills.ResolveInput{
-		Mode:     skillsCfg.Mode,
-		Required: skillsCfg.Required,
-		Optional: skillsCfg.Optional,
-		Worktree: worktree.Path,
-		UserHome: userHome,
-		LoadBuiltin: func() (string, error) {
-			var err error
-			skillBundle, err = reviewskills.MaterializeBuiltin()
-			if err != nil {
-				return "", fmt.Errorf("materialize reviewer skills: %w", err)
-			}
-			return skillBundle.Dir, nil
-		},
-	})
-	if err != nil {
-		return checkpoint, failureclass.WithBoundary(fmt.Errorf("resolve reviewer skills: %w", err), failureclass.BoundaryConfig)
-	}
-	skillIndex := reviewskills.FormatIndex(resolvedSkills.Entries)
 	nativeResumePrompt := r.nativeResumePromptForReview(ctx, input, checkpoint.Snapshot.HeadSHA, idempotencyKey, lastPublishedHeadSHA)
-	if nativeResumePrompt != "" {
-		if reminder := reviewskills.ResumeReminder(resolvedSkills.Entries); reminder != "" {
-			nativeResumePrompt = nativeResumePrompt + "\n\n" + reminder
-		}
-	}
-	groupedContext, closeGroupedContext, err := r.applyRelatedFileGroups(ctx, input, checkpoint, worktree.Path, skillIndex)
+	groupedContext, closeGroupedContext, err := r.applyRelatedFileGroups(ctx, input, checkpoint, worktree.Path)
 	if closeGroupedContext != nil {
 		defer closeGroupedContext()
 	}
@@ -5062,11 +5027,8 @@ func (r *Runner) runReviewStep(ctx context.Context, input stepInput) (reviewerCh
 		}
 		return checkpoint, err
 	}
-	if groupedContext != "" {
-		skillIndex = strings.TrimSpace(skillIndex + "\n\n" + groupedContext)
-		if nativeResumePrompt != "" {
-			nativeResumePrompt += "\n\n" + groupedContext
-		}
+	if groupedContext != "" && nativeResumePrompt != "" {
+		nativeResumePrompt += "\n\n" + groupedContext
 	}
 	if freshDetail, err := r.github.ViewPullRequest(ctx, ViewPullRequestInput{Repo: input.Repo, PRNumber: input.PRNumber, CWD: input.Project.RepoPath}); err != nil {
 		return checkpoint, &loopError{message: fmt.Sprintf("Failed to refresh pull request before starting reviewer agent: %v", err), kind: FailureRetryableAfterResume}
@@ -5088,23 +5050,18 @@ func (r *Runner) runReviewStep(ctx context.Context, input stepInput) (reviewerCh
 			}
 		}
 	}
-	prompt, instructionBlock := buildReviewPromptWithInstructions(input.Project.ID, r.customInstructions, input.Repo, input.PRNumber, checkpoint, input.Run.ID, idempotencyKey, reviewEvents, isManualReviewerLoop(input.Loop), requireReviewRequest, reviewRequestBypassReason, r.scope, r.disclosure, agentVendor, derefString(agentModel), r.looperCLIPath, r.reviewerAutoMergeConfigForProject(input.Project.ID).Enabled, commentOnlyCompletion, lastPublishedHeadSHA, skillIndex, hostingKindForContext(ctx))
+	prompt, instructionBlock := buildReviewPromptWithInstructions(input.Project.ID, r.customInstructions, input.Repo, input.PRNumber, checkpoint, input.Run.ID, idempotencyKey, reviewEvents, isManualReviewerLoop(input.Loop), requireReviewRequest, reviewRequestBypassReason, r.scope, r.disclosure, agentVendor, derefString(agentModel), r.looperCLIPath, r.reviewerAutoMergeConfigForProject(input.Project.ID).Enabled, commentOnlyCompletion, lastPublishedHeadSHA, groupedContext, hostingKindForContext(ctx))
 
 	metadata := map[string]any{
-		"loopType":                "reviewer",
-		"phase":                   "review",
-		"repo":                    input.Repo,
-		"prNumber":                input.PRNumber,
-		"cleanReviewEvent":        string(reviewEvents.Clean),
-		"blockingReviewEvent":     string(reviewEvents.Blocking),
-		"expectedCommitID":        checkpoint.Snapshot.HeadSHA,
-		"reviewerManual":          isManualReviewerLoop(input.Loop),
-		"reviewerRunID":           input.Run.ID,
-		"reviewSkillsMode":        reviewerSkillsModeValue(skillsCfg.Mode),
-		"reviewSkillsConfigured":  reviewerSkillsConfiguredMetadata(skillsCfg),
-		"reviewSkillsRequired":    reviewSkillMetadata(requiredReviewSkills(resolvedSkills.Entries)),
-		"reviewSkillsOptional":    reviewSkillMetadata(optionalReviewSkills(resolvedSkills.Entries)),
-		"reviewSkillsUnavailable": append([]string(nil), resolvedSkills.Unavailable...),
+		"loopType":            "reviewer",
+		"phase":               "review",
+		"repo":                input.Repo,
+		"prNumber":            input.PRNumber,
+		"cleanReviewEvent":    string(reviewEvents.Clean),
+		"blockingReviewEvent": string(reviewEvents.Blocking),
+		"expectedCommitID":    checkpoint.Snapshot.HeadSHA,
+		"reviewerManual":      isManualReviewerLoop(input.Loop),
+		"reviewerRunID":       input.Run.ID,
 	}
 	for key, value := range config.CustomInstructionMetadata(instructionBlock, prompt) {
 		metadata[key] = value
@@ -9902,7 +9859,7 @@ func buildPullRequestLockKey(item storage.QueueItemRecord) string {
 func buildReviewPrompt(repo string, prNumber int64, checkpoint reviewerCheckpoint, runID string, idempotencyKey string, reviewEvents config.ReviewerReviewEventsConfig, manual bool, scope config.ReviewerScope, disclosureCfg config.DisclosureConfig, agentRuntime string, agentModel string, looperCLIPath string) string {
 	cfg, _ := config.Normalize("")
 	cfg.Instructions.Enabled = false
-	prompt, _ := buildReviewPromptWithInstructions("", cfg, repo, prNumber, checkpoint, runID, idempotencyKey, reviewEvents, manual, true, "", scope, disclosureCfg, agentRuntime, agentModel, looperCLIPath, false, false, "", reviewskills.PreviewIndex(config.ProjectRoleConfigs(cfg, "").Reviewer.Skills))
+	prompt, _ := buildReviewPromptWithInstructions("", cfg, repo, prNumber, checkpoint, runID, idempotencyKey, reviewEvents, manual, true, "", scope, disclosureCfg, agentRuntime, agentModel, looperCLIPath, false, false, "", "")
 	return prompt
 }
 
@@ -10026,7 +9983,7 @@ func reviewerProjectProviderKind(cfg config.Config, projectID string) config.Pro
 	return config.ProviderKindGitHub
 }
 
-func buildReviewPromptWithInstructions(projectID string, instructionConfig config.Config, repo string, prNumber int64, checkpoint reviewerCheckpoint, runID string, idempotencyKey string, reviewEvents config.ReviewerReviewEventsConfig, manual bool, requireReviewRequest bool, reviewRequestBypassReason string, scope config.ReviewerScope, disclosureCfg config.DisclosureConfig, agentRuntime string, agentModel string, looperCLIPath string, autoMergeEnabled bool, commentOnlyPublish bool, lastPublishedHeadSHA string, skillIndex string, hostingKinds ...config.HostingIdentityKind) (string, config.CustomInstructionBlock) {
+func buildReviewPromptWithInstructions(projectID string, instructionConfig config.Config, repo string, prNumber int64, checkpoint reviewerCheckpoint, runID string, idempotencyKey string, reviewEvents config.ReviewerReviewEventsConfig, manual bool, requireReviewRequest bool, reviewRequestBypassReason string, scope config.ReviewerScope, disclosureCfg config.DisclosureConfig, agentRuntime string, agentModel string, looperCLIPath string, autoMergeEnabled bool, commentOnlyPublish bool, lastPublishedHeadSHA string, extraContext string, hostingKinds ...config.HostingIdentityKind) (string, config.CustomInstructionBlock) {
 	hostingKind := config.HostingIdentityKind("")
 	if len(hostingKinds) > 0 {
 		hostingKind = hostingKinds[0]
@@ -10109,8 +10066,8 @@ func buildReviewPromptWithInstructions(projectID string, instructionConfig confi
 	if instructionBlock.Text != "" {
 		parts = append(parts, instructionBlock.Text)
 	}
-	if strings.TrimSpace(skillIndex) != "" {
-		parts = append(parts, skillIndex)
+	if strings.TrimSpace(extraContext) != "" {
+		parts = append(parts, extraContext)
 	}
 	parts = append(parts, "Finding presentation contract: prefix every finding title with [P0], [P1], [P2], or [P3] (critical, high, normal, or low urgency). Use a short imperative title and one concise paragraph describing the trigger, consequence, and fix direction; aim for 2–4 sentences. In structured findings, keep the prefixed title in `title` and the explanation in `body`. In native inline comments, start `body` with the same bold priority-prefixed title, a blank line, then the explanation. Priority is a presentation label, not a new JSON field or a substitute for severity blocking|non_blocking|nit or disposition. Do not omit supported findings to shorten the review, and do not repeat each finding in the top-level overview.")
 	cleanReviewAuthorMention := cleanReviewAuthorTarget(checkpoint)
@@ -10209,7 +10166,6 @@ func buildReviewPromptWithInstructions(projectID string, instructionConfig confi
 		existingMarkerEventInstruction,
 		githubOperationContract,
 		reviewPassContract,
-		"Light pass for tiny diffs: when the snapshot diff is docs-only or touches at most 3 files with no behavior-changing code, limit inspection to the diff itself and the linked acceptance criteria. Do not run repair-frontier archaeology, broad codebase searches, or repeated host/agent fetches beyond the snapshot and the single publish-time freshness check; unresolved must_fix threads already in the snapshot still apply. All disposition, publish, and completion contracts still apply to anything you do report.",
 		"Finding disposition contract: every candidate uses disposition must_fix|follow_up|needs_human, severity blocking|non_blocking|nit, scopeBasis (stated_intent|introduced_regression|required_invariant|independent_improvement|ambiguous_intent), scopeEvidence (specific repository rule, PR goal/non-goal, linked spec section, or regression evidence), path/line, problem, why, and suggestedChange. Emit the full candidate list in `__LOOPER_RESULT__.findings` — Looper parses this JSON. Only must_fix may be submitted through `looper review submit` as remote actionable feedback. Retain follow_up in structured completion only — do not submit follow_up as review comments. For needs_human, do not submit change-request comments; include them in `__LOOPER_RESULT__.findings` so Looper can park the pair for human judgment. Actionable/blocking reviews must carry must_fix as inline comments, not body-only prose.",
 		"Completion schema: finish with exactly one __LOOPER_RESULT__ line whose JSON is {\"summary\":\"...\",\"outcome\":\"clean|non_blocking|blocking\",\"findings\":[{\"review_item_id\":\"\",\"title\":\"...\",\"body\":\"...\",\"files\":[\"path\"],\"path\":\"path\",\"line\":1,\"disposition\":\"must_fix|follow_up|needs_human\",\"severity\":\"blocking|non_blocking|nit\",\"scopeBasis\":\"stated_intent|introduced_regression|required_invariant|independent_improvement|ambiguous_intent\",\"scopeEvidence\":\"...\",\"supersedes\":[]}]}. Emit findings as [] when clean. Do not invent fields (there are no changedFiles/commits fields) and do not search the codebase for this schema — it is fully specified here.",
 		"Finalization gate before submit: verify that the scoped changed files/ranges were reviewed, all observed in-scope must_fix findings are included in this publication, repeated patterns are consolidated only for a shared root cause, non-blocking/nit feedback is not escalated, every published comment has disposition=must_fix with scopeBasis/scopeEvidence plus concrete evidence and a suggested fix, and the review outcome matches the highest published severity.",
@@ -10252,52 +10208,6 @@ func customInstructionConfig(value *config.Config) config.Config {
 		return cfg
 	}
 	return *value
-}
-
-func reviewSkillMetadata(entries []reviewskills.Entry) []map[string]any {
-	out := make([]map[string]any, 0, len(entries))
-	for _, entry := range entries {
-		out = append(out, map[string]any{
-			"name":   entry.Name,
-			"source": entry.Source,
-			"path":   entry.Path,
-		})
-	}
-	return out
-}
-
-func requiredReviewSkills(entries []reviewskills.Entry) []reviewskills.Entry {
-	out := make([]reviewskills.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Required {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-func optionalReviewSkills(entries []reviewskills.Entry) []reviewskills.Entry {
-	out := make([]reviewskills.Entry, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.Required {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
-
-func reviewerSkillsModeValue(mode config.ReviewerSkillsMode) string {
-	if mode == "" {
-		return string(config.ReviewerSkillsModeExtend)
-	}
-	return string(mode)
-}
-
-func reviewerSkillsConfiguredMetadata(cfg config.ReviewerSkillsConfig) map[string]any {
-	return map[string]any{
-		"required": append([]string(nil), cfg.Required...),
-		"optional": append([]string(nil), cfg.Optional...),
-	}
 }
 
 func cleanReviewAuthorTarget(checkpoint reviewerCheckpoint) string {

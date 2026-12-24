@@ -136,7 +136,7 @@ func TestApplyRelatedFileGroupsFailsOnChangedPathEnumeration(t *testing.T) {
 	cfg.Roles.Reviewer.Behavior.RelatedFileGroups = config.ReviewerRelatedFileGroupsConfig{Enabled: true, MinChangedFiles: 1}
 	cfg.Tools.GitPath = &missing
 	runner := &Runner{projectRoleConfig: &cfg}
-	_, cleanup, err := runner.applyRelatedFileGroups(context.Background(), stepInput{Project: storage.ProjectRecord{ID: "p"}}, reviewerCheckpoint{Snapshot: &checkpointSnapshot{BaseSHA: "aaa", HeadSHA: "bbb"}}, t.TempDir(), "skills")
+	_, cleanup, err := runner.applyRelatedFileGroups(context.Background(), stepInput{Project: storage.ProjectRecord{ID: "p"}}, reviewerCheckpoint{Snapshot: &checkpointSnapshot{BaseSHA: "aaa", HeadSHA: "bbb"}}, t.TempDir())
 	if cleanup != nil {
 		defer cleanup()
 	}
@@ -151,7 +151,7 @@ func TestApplyRelatedFileGroupsLeavesSmallDiffUngrouped(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Roles.Reviewer.Behavior.RelatedFileGroups = config.ReviewerRelatedFileGroupsConfig{Enabled: true, MinChangedFiles: 24}
 	runner := &Runner{projectRoleConfig: &cfg}
-	got, cleanup, err := runner.applyRelatedFileGroups(context.Background(), stepInput{Project: storage.ProjectRecord{ID: "p"}}, reviewerCheckpoint{Snapshot: &checkpointSnapshot{BaseSHA: base, HeadSHA: head}}, repo, "skills")
+	got, cleanup, err := runner.applyRelatedFileGroups(context.Background(), stepInput{Project: storage.ProjectRecord{ID: "p"}}, reviewerCheckpoint{Snapshot: &checkpointSnapshot{BaseSHA: base, HeadSHA: head}}, repo)
 	if cleanup != nil {
 		defer cleanup()
 	}
@@ -184,7 +184,7 @@ func TestRunGroupedFindingAgentsRequiresCompletedStatus(t *testing.T) {
 	repo, _, head := groupingTestRepoWithRename(t)
 	agent := &fakeAgentExecutor{results: []AgentResult{{Status: "failed", Stdout: `__LOOPER_RESULT__={"summary":"No actionable findings","outcome":"clean","findings":[]}`}}}
 	runner := &Runner{agentExecutor: agent}
-	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"a.go"}}}, "base", head, "", "", func() error { return nil })
+	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"a.go"}}}, "base", head, "", func() error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "agent failed") {
 		t.Fatalf("runGroupedFindingAgents() error = %v", err)
 	}
@@ -195,7 +195,7 @@ func TestRunGroupedFindingAgentsRequiresCommentOnlyMarker(t *testing.T) {
 	repo, _, head := groupingTestRepoWithRename(t)
 	agent := &fakeAgentExecutor{results: []AgentResult{{Status: "completed", Stdout: "reviewed without a marker"}}}
 	runner := &Runner{agentExecutor: agent, projectRoleConfig: &config.Config{}}
-	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"new name.go"}}}, "base", head, "", "", func() error { return nil })
+	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"new name.go"}}}, "base", head, "", func() error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "completion marker is required") {
 		t.Fatalf("runGroupedFindingAgents() error = %v", err)
 	}
@@ -211,7 +211,7 @@ func TestRunGroupedFindingAgentsPassesRunSnapshot(t *testing.T) {
 	}
 	agent := &fakeAgentExecutor{results: []AgentResult{{Status: "completed", Stdout: `__LOOPER_RESULT__={"summary":"No actionable findings","outcome":"clean","findings":[]}`}}}
 	runner := &Runner{agentExecutor: agent, projectRoleConfig: &config.Config{}}
-	if _, err := runner.runGroupedFindingAgents(context.Background(), stepInput{Run: storage.RunRecord{AgentSnapshotJSON: &snapshot}}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"new name.go"}}}, "base", head, "", "", func() error { return nil }); err != nil {
+	if _, err := runner.runGroupedFindingAgents(context.Background(), stepInput{Run: storage.RunRecord{AgentSnapshotJSON: &snapshot}}, repo, []fileGroup{{ID: "go:pkg", Paths: []string{"new name.go"}}}, "base", head, "", func() error { return nil }); err != nil {
 		t.Fatalf("runGroupedFindingAgents() error = %v", err)
 	}
 	if len(agent.starts) != 1 || !agent.starts[0].UseSnapshot || agent.starts[0].SnapshotVendor != "codex" {
@@ -237,7 +237,7 @@ func TestRunGroupedFindingAgentsStopsOnHoldBetweenGroups(t *testing.T) {
 		},
 	}
 	runner := &Runner{agentExecutor: agent, github: github, projectRoleConfig: &config.Config{}}
-	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{Repo: "acme/looper", PRNumber: 42}, repo, []fileGroup{{ID: "a", Paths: []string{"new name.go"}}, {ID: "b", Paths: []string{"other.go"}}}, "base", head, "", "", func() error { return nil })
+	_, err := runner.runGroupedFindingAgents(context.Background(), stepInput{Repo: "acme/looper", PRNumber: 42}, repo, []fileGroup{{ID: "a", Paths: []string{"new name.go"}}, {ID: "b", Paths: []string{"other.go"}}}, "base", head, "", func() error { return nil })
 	var hold *holdSkipError
 	if !errors.As(err, &hold) {
 		t.Fatalf("runGroupedFindingAgents() error = %v, want hold skip", err)

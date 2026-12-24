@@ -19,7 +19,7 @@ import (
 	"github.com/nexu-io/looper/internal/networkpolicy"
 	"github.com/nexu-io/looper/internal/reviewer/automerge"
 	"github.com/nexu-io/looper/internal/reviewer/criteria"
-	"github.com/nexu-io/looper/internal/reviewer/reviewskills"
+
 	"github.com/nexu-io/looper/internal/storage"
 	"github.com/nexu-io/looper/internal/worktreesafety"
 	"os"
@@ -9181,7 +9181,6 @@ func TestBuildReviewPromptIncludesActionableQualityContract(t *testing.T) {
 		"Review body style contract",
 		"Completion schema: finish with exactly one __LOOPER_RESULT__ line",
 		"Snapshot trust contract",
-		"Light pass for tiny diffs",
 		"Never post terminal/tool output",
 		"never build review JSON inside a double-quoted shell string",
 		"Worktree hygiene contract",
@@ -9229,10 +9228,6 @@ func TestBuildReviewPromptIncludesActionableQualityContract(t *testing.T) {
 		"`start_line` and `start_side`",
 		"every must_fix finding must live in inline `comments`",
 		"Looper **does** parse this findings list",
-		"Review method skills:",
-		"configured references and absolute paths are resolved at review time in the prepared worktree",
-		"looper-review",
-		"<run-local builtin skill path>",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
@@ -9270,48 +9265,10 @@ func TestBuildReviewPromptIncludesActionableQualityContract(t *testing.T) {
 			t.Fatalf("core prompt retained migrated METHOD text %q:\n%s", method, prompt)
 		}
 	}
-	bundle, err := reviewskills.MaterializeBuiltin()
-	if err != nil {
-		t.Fatalf("MaterializeBuiltin: %v", err)
-	}
-	t.Cleanup(func() { _ = bundle.Close() })
-	skillText := readReviewSkillTree(t, bundle.Dir)
-	for _, method := range migratedReviewMethodPhrases() {
-		if !strings.Contains(skillText, method) {
-			t.Fatalf("materialized skills missing METHOD text %q", method)
-		}
-	}
-	if strings.Contains(prompt, bundle.Dir) || strings.Contains(prompt, bundle.Entries[0].Path) {
-		t.Fatalf("preview-style builder leaked materialized temp path %q:\n%s", bundle.Entries[0].Path, prompt)
-	}
 }
-
-func TestBuildReviewPromptIncludesMaterializedSkillIndex(t *testing.T) {
-	t.Parallel()
-	bundle, err := reviewskills.MaterializeBuiltin()
-	if err != nil {
-		t.Fatalf("MaterializeBuiltin: %v", err)
-	}
-	t.Cleanup(func() { _ = bundle.Close() })
-	index := reviewskills.FormatIndex(bundle.Entries)
-	prompt, _ := buildReviewPromptWithInstructions("", config.Config{}, "acme/looper", 42, reviewerCheckpoint{Snapshot: &checkpointSnapshot{HeadSHA: "abc123"}}, "run_1", "reviewer:loop:abc123", config.ReviewerReviewEventsConfig{Clean: config.ReviewerReviewEventComment, Blocking: config.ReviewerReviewEventComment}, false, true, "", config.ReviewerScopeChangedRanges, config.DefaultDisclosureConfig(), "opencode", "", "/opt/looper/bin/looper", false, false, "", index)
-	if !strings.Contains(prompt, index) {
-		t.Fatalf("prompt missing skill index:\n%s", prompt)
-	}
-	if !filepath.IsAbs(bundle.Entries[0].Path) {
-		t.Fatalf("skill path is not absolute: %q", bundle.Entries[0].Path)
-	}
-	if !strings.Contains(prompt, bundle.Entries[0].Path) {
-		t.Fatalf("prompt missing absolute skill path %q:\n%s", bundle.Entries[0].Path, prompt)
-	}
-	if strings.Contains(prompt, "<run-local builtin skill path>") {
-		t.Fatalf("materialized prompt used preview placeholder:\n%s", prompt)
-	}
-}
-
 func TestBuildReviewPromptCommentOnlyKeepsPublishContracts(t *testing.T) {
 	t.Parallel()
-	prompt, _ := buildReviewPromptWithInstructions("", config.Config{}, "acme/looper", 42, reviewerCheckpoint{Snapshot: &checkpointSnapshot{HeadSHA: "abc123"}}, "run_1", "reviewer:loop:abc123", config.ReviewerReviewEventsConfig{Clean: config.ReviewerReviewEventComment, Blocking: config.ReviewerReviewEventComment}, false, false, "", config.ReviewerScopeChangedRanges, config.DefaultDisclosureConfig(), "opencode", "", "/opt/looper/bin/looper", false, true, "", reviewskills.PreviewIndexPlaceholder())
+	prompt, _ := buildReviewPromptWithInstructions("", config.Config{}, "acme/looper", 42, reviewerCheckpoint{Snapshot: &checkpointSnapshot{HeadSHA: "abc123"}}, "run_1", "reviewer:loop:abc123", config.ReviewerReviewEventsConfig{Clean: config.ReviewerReviewEventComment, Blocking: config.ReviewerReviewEventComment}, false, false, "", config.ReviewerScopeChangedRanges, config.DefaultDisclosureConfig(), "opencode", "", "/opt/looper/bin/looper", false, true, "", "")
 	for _, want := range []string{
 		"Comment-only publish contract",
 		"Review pass contract: complete one full review pass before finalizing",
@@ -9322,7 +9279,6 @@ func TestBuildReviewPromptCommentOnlyKeepsPublishContracts(t *testing.T) {
 		"severity blocking|non_blocking|nit",
 		"Group findings only when they share the same root cause",
 		"Accumulate every independent in-scope must_fix",
-		"Review method skills:",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("comment-only prompt missing %q:\n%s", want, prompt)
@@ -9354,30 +9310,6 @@ func migratedReviewMethodPhrases() []string {
 		"A comment is invalid if it only names a category",
 		"Do not repeat the overall body/summary as a comment",
 	}
-}
-
-func readReviewSkillTree(t *testing.T, dir string) string {
-	t.Helper()
-	var b strings.Builder
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		b.Write(data)
-		b.WriteByte('\n')
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", dir, err)
-	}
-	return b.String()
 }
 
 func TestBuildReviewPromptForgejoNativeKeepsMustFixInline(t *testing.T) {
