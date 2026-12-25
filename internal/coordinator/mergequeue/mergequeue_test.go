@@ -1,6 +1,7 @@
 package mergequeue
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,5 +78,29 @@ func TestCheckStatusRequiredSubset(t *testing.T) {
 	}
 	if got := checkStatus(nil, []string{"lint"}); got != "pending" {
 		t.Fatalf("missing required: got %q", got)
+	}
+}
+
+func TestParseMarkerBodyAcceptsInlineAndLegacyFormats(t *testing.T) {
+	t.Parallel()
+	payload := []byte(`{"prNumber":806,"headSha":"abc","phase":"checking","reruns":0}`)
+	inline := FormatMarkerBody(payload)
+	if !strings.HasPrefix(inline, markerStampPrefix) || !strings.HasSuffix(inline, markerStampSuffix) {
+		t.Fatalf("inline body not wrapped in the stamp: %q", inline)
+	}
+	m, ok := ParseMarkerBody(inline)
+	if !ok || m.PRNumber != 806 || m.Phase != PhaseChecking {
+		t.Fatalf("ParseMarkerBody(inline) = (%#v, %v), want marker 806 checking", m, ok)
+	}
+	legacy := MarkerStamp + "\n" + string(payload)
+	m2, ok2 := ParseMarkerBody(legacy)
+	if !ok2 || m2.PRNumber != 806 || m2.Phase != PhaseChecking {
+		t.Fatalf("ParseMarkerBody(legacy) = (%#v, %v), want marker 806 checking", m2, ok2)
+	}
+	if _, ok3 := ParseMarkerBody("no marker here"); ok3 {
+		t.Fatal("ParseMarkerBody accepted a body without a stamp")
+	}
+	if _, ok4 := ParseMarkerBody(FormatMarkerBody([]byte("not json"))); ok4 {
+		t.Fatal("ParseMarkerBody accepted a non-JSON payload")
 	}
 }

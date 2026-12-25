@@ -6,12 +6,48 @@
 package mergequeue
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
 
 // MarkerStamp is the HTML comment that identifies a queue marker on a PR.
 const MarkerStamp = "<!-- looper:mergequeue -->"
+
+// Marker bodies keep the JSON payload inside the HTML comment so the marker
+// renders as nothing on the PR. Legacy markers placed the payload on the
+// line after the stamp; ParseMarkerBody accepts both.
+const (
+	markerStampPrefix = "<!-- looper:mergequeue "
+	markerStampSuffix = " -->"
+)
+
+// FormatMarkerBody renders a marker payload as an invisible comment body.
+func FormatMarkerBody(payload []byte) string {
+	return markerStampPrefix + string(payload) + markerStampSuffix
+}
+
+// ParseMarkerBody extracts a marker from a comment body, accepting both the
+// current inline format and the legacy stamp-then-JSON format.
+func ParseMarkerBody(body string) (Marker, bool) {
+	if idx := strings.Index(body, markerStampPrefix); idx >= 0 {
+		rest := body[idx+len(markerStampPrefix):]
+		if end := strings.Index(rest, markerStampSuffix); end >= 0 {
+			rest = rest[:end]
+		}
+		var m Marker
+		if json.Unmarshal([]byte(strings.TrimSpace(rest)), &m) == nil {
+			return m, true
+		}
+	}
+	if idx := strings.Index(body, MarkerStamp); idx >= 0 {
+		var m Marker
+		if json.Unmarshal([]byte(strings.TrimSpace(body[idx+len(MarkerStamp):])), &m) == nil {
+			return m, true
+		}
+	}
+	return Marker{}, false
+}
 
 type Phase string
 

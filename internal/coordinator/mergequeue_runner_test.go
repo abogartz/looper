@@ -68,3 +68,22 @@ func TestPickMergeQueueTargetSettlingOldestFirst(t *testing.T) {
 		t.Fatalf("done/dropped picked: %v", got)
 	}
 }
+
+func TestFindMergeQueueMarkerReadsInlineAndLegacyBodies(t *testing.T) {
+	t.Parallel()
+	payload := []byte(`{"prNumber":42,"headSha":"abc","phase":"checking"}`)
+	comments := []githubinfra.CommentInfo{
+		{ID: 1, Body: "unrelated"},
+		{ID: 2, Body: mergequeue.MarkerStamp + "\n" + string(payload)},
+		{ID: 3, Body: mergequeue.FormatMarkerBody(payload)},
+	}
+	m, c := findMergeQueueMarker(comments)
+	if m == nil || c == nil || c.ID != 3 || m.PRNumber != 42 {
+		t.Fatalf("findMergeQueueMarker = (%v, %v), want the newest inline marker", m, c)
+	}
+	legacyOnly := []githubinfra.CommentInfo{{ID: 7, Body: mergequeue.MarkerStamp + "\n" + `{"prNumber":7,"phase":"queued"}`}}
+	m2, c2 := findMergeQueueMarker(legacyOnly)
+	if m2 == nil || c2 == nil || c2.ID != 7 || m2.PRNumber != 7 {
+		t.Fatalf("findMergeQueueMarker(legacy) = (%v, %v), want legacy marker", m2, c2)
+	}
+}

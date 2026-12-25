@@ -361,15 +361,12 @@ func (r *Runner) mergeQueueDrop(ctx context.Context, projectID, repo, cwd string
 
 func findMergeQueueMarker(comments []githubinfra.CommentInfo) (*mergequeue.Marker, *githubinfra.CommentInfo) {
 	for i := len(comments) - 1; i >= 0; i-- {
-		idx := strings.Index(comments[i].Body, mergequeue.MarkerStamp)
-		if idx < 0 {
+		m, ok := mergequeue.ParseMarkerBody(comments[i].Body)
+		if !ok {
 			continue
 		}
-		var m mergequeue.Marker
-		if json.Unmarshal([]byte(strings.TrimSpace(comments[i].Body[idx+len(mergequeue.MarkerStamp):])), &m) == nil {
-			c := comments[i]
-			return &m, &c
-		}
+		c := comments[i]
+		return &m, &c
 	}
 	return nil, nil
 }
@@ -379,7 +376,7 @@ func (r *Runner) persistMergeQueueMarker(ctx context.Context, repo string, detai
 	if err != nil {
 		return err
 	}
-	body := mergequeue.MarkerStamp + "\n" + string(payload)
+	body := mergequeue.FormatMarkerBody(payload)
 	if _, c := findMergeQueueMarker(detail.IssueComments); c != nil {
 		return r.github.UpdateIssueComment(ctx, githubinfra.UpdateIssueCommentInput{Repo: repo, CommentID: c.ID, Body: body})
 	}
