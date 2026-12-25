@@ -61,17 +61,25 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		items = append(items, mergeQueueItem{detail: detail, marker: marker})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].detail.Number < items[j].detail.Number })
-	for _, item := range items {
-		if item.marker != nil && (item.marker.Phase == mergequeue.PhaseChecking || item.marker.Phase == mergequeue.PhaseSettling) {
-			return nil // serial: one PR in flight at a time
+	// Serial: advance the one PR in flight (checking/settling); only start a
+	// fresh queued PR when nothing is in flight. An in-flight PR must never
+	// block its own advance.
+	var inFlight, queued *mergeQueueItem
+	for i := range items {
+		it := &items[i]
+		if it.marker != nil && (it.marker.Phase == mergequeue.PhaseChecking || it.marker.Phase == mergequeue.PhaseSettling) {
+			if inFlight == nil {
+				inFlight = it
+			}
+			continue
+		}
+		if queued == nil && (it.marker == nil || it.marker.Phase == mergequeue.PhaseQueued) {
+			queued = it
 		}
 	}
-	var target *mergeQueueItem
-	for i := range items {
-		if items[i].marker == nil || items[i].marker.Phase == mergequeue.PhaseQueued {
-			target = &items[i]
-			break
-		}
+	target := inFlight
+	if target == nil {
+		target = queued
 	}
 	if target == nil {
 		return nil
