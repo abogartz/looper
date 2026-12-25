@@ -1,0 +1,19 @@
+# Committed fixture for TestParseRepoTrustedReviewFlow. The live
+# flows/trusted-review.yaml is machine-local (gitignored: it carries
+# operator repo names and trusted authors), so the parse test parses
+# this placeholder copy instead.
+name: trusted-review
+trigger:
+  prAuthor: [your-trusted-user]
+  repo: your-org/your-repo
+steps:
+  - id: review
+    role: reviewer
+    prompt: prompts/reviewer.md
+    model: evo/swift
+    modelBySeverity:
+      low: evo/swift
+      medium: evo/nemochonk#low
+      high: evo/nemochonk#low
+      critical: evo/nemochonk#low
+      default: evo/swift

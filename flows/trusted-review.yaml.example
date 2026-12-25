@@ -1,0 +1,22 @@
+# Trusted-contributor review flow. Open PRs by the listed authors start
+# this flow automatically — no label needed. Copy to
+# flows/trusted-review.yaml and fill in your values; the live file is
+# gitignored because it carries your repo names and authors.
+name: trusted-review
+trigger:
+  prAuthor: [your-trusted-user]
+  # Optional: scope the flow to one repository (e.g. your-org/your-repo).
+  # Omit the key to apply the flow to every repository this daemon
+  # manages. The repo key takes a single value, not a list.
+  # repo: your-org/your-repo
+steps:
+  - id: review
+    role: reviewer
+    prompt: prompts/reviewer.md
+    model: evo/swift
+    modelBySeverity:
+      low: evo/swift
+      medium: evo/nemochonk#low
+      high: evo/nemochonk#low
+      critical: evo/nemochonk#low
+      default: evo/swift

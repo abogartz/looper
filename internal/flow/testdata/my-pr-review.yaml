@@ -1,0 +1,28 @@
+# Committed fixture for TestParseRepoMyPRReviewFlow. The live
+# flows/my-pr-review.yaml is machine-local (gitignored: it carries
+# operator repo names and authors), so the parse test parses this
+# placeholder copy instead.
+name: my-pr-review
+trigger:
+  prAuthor: [your-login]
+  repo: your-org/your-repo
+steps:
+  - id: review
+    role: reviewer
+    prompt: prompts/reviewer.md
+    model: evo/nemochonk#low
+    modelBySeverity:
+      low: evo/swift
+      medium: evo/nemochonk#low
+      high: evo/nemochonk#low
+      critical: evo/nemochonk#low
+      default: evo/swift
+    maxIterations: 3
+  - id: fix
+    role: fixer
+    needs: [review]
+    when:
+      reviewOutcome: changes_requested
+    prompt: prompts/fixer.md
+    model: evo/swift
+    repeat: review

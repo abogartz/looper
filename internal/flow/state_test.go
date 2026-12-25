@@ -406,11 +406,12 @@ func TestParseRepoPrAutofixFlow(t *testing.T) {
 	}
 }
 
-// TestParseRepoTrustedReviewFlow pins the trusted-contributor review flow:
-// author-triggered, repo-scoped to the scratch repo, review-only on
-// nemochonk at low thinking.
+// TestParseRepoTrustedReviewFlow pins the trusted-contributor review flow
+// shape. The live flows/trusted-review.yaml is machine-local (gitignored:
+// it carries operator repo names and trusted authors), so the test parses
+// the committed testdata placeholder instead.
 func TestParseRepoTrustedReviewFlow(t *testing.T) {
-	data, err := os.ReadFile("../../flows/trusted-review.yaml")
+	data, err := os.ReadFile("testdata/trusted-review.yaml")
 	if err != nil {
 		t.Fatalf("read trusted review flow: %v", err)
 	}
@@ -421,13 +422,13 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("Parse(repo flows/trusted-review.yaml): %v", err)
+		t.Fatalf("Parse(testdata/trusted-review.yaml): %v", err)
 	}
-	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "WhollyMindless" {
-		t.Errorf("trigger.prAuthor = %v, want [WhollyMindless] (abogartz routes to my-pr-review.yaml)", doc.Trigger.PRAuthor)
+	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "your-trusted-user" {
+		t.Errorf("trigger.prAuthor = %v, want [your-trusted-user] (the operator's own account routes to my-pr-review.yaml)", doc.Trigger.PRAuthor)
 	}
-	if doc.Trigger.Repo != "abogartz/autofix-scratch" {
-		t.Errorf("trigger.repo = %q, want abogartz/autofix-scratch (scratch-only scope)", doc.Trigger.Repo)
+	if doc.Trigger.Repo != "your-org/your-repo" {
+		t.Errorf("trigger.repo = %q, want your-org/your-repo (repo scope parses when set)", doc.Trigger.Repo)
 	}
 	if doc.Trigger.Label != "" {
 		t.Errorf("trigger.label = %q, want empty (author-triggered, not label-triggered)", doc.Trigger.Label)
@@ -447,11 +448,13 @@ func TestParseRepoTrustedReviewFlow(t *testing.T) {
 	}
 }
 
-// TestParseRepoMyPRReviewFlow pins abogartz's own-PR flow: same author
-// trigger and repo scope, but reviewer plus fixer rounds (fix repeats
-// review, capped on the review step).
+// TestParseRepoMyPRReviewFlow pins the own-PR review flow shape: author
+// trigger with repo scope, reviewer plus fixer rounds (fix repeats review,
+// capped on the review step). The live flows/my-pr-review.yaml is
+// machine-local (gitignored), so the test parses the committed testdata
+// placeholder instead.
 func TestParseRepoMyPRReviewFlow(t *testing.T) {
-	data, err := os.ReadFile("../../flows/my-pr-review.yaml")
+	data, err := os.ReadFile("testdata/my-pr-review.yaml")
 	if err != nil {
 		t.Fatalf("read my-pr review flow: %v", err)
 	}
@@ -462,13 +465,13 @@ func TestParseRepoMyPRReviewFlow(t *testing.T) {
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("Parse(repo flows/my-pr-review.yaml): %v", err)
+		t.Fatalf("Parse(testdata/my-pr-review.yaml): %v", err)
 	}
-	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "abogartz" {
-		t.Errorf("trigger.prAuthor = %v, want [abogartz]", doc.Trigger.PRAuthor)
+	if len(doc.Trigger.PRAuthor) != 1 || doc.Trigger.PRAuthor[0] != "your-login" {
+		t.Errorf("trigger.prAuthor = %v, want [your-login]", doc.Trigger.PRAuthor)
 	}
-	if doc.Trigger.Repo != "abogartz/autofix-scratch" {
-		t.Errorf("trigger.repo = %q, want abogartz/autofix-scratch", doc.Trigger.Repo)
+	if doc.Trigger.Repo != "your-org/your-repo" {
+		t.Errorf("trigger.repo = %q, want your-org/your-repo", doc.Trigger.Repo)
 	}
 	if len(doc.Steps) != 2 {
 		t.Fatalf("steps = %d, want review+fix", len(doc.Steps))

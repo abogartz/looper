@@ -9,3 +9,8 @@ web/dashboard/dist/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Machine-local flow config (operator repo names, trusted authors).
+# Copy flows/*.yaml.example to flows/<name>.yaml to get started.
+flows/trusted-review.yaml
+flows/my-pr-review.yaml
