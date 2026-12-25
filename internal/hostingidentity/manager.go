@@ -184,6 +184,14 @@ func Binding(ctx context.Context) (projectID, role string, bound bool) {
 	return value.projectID, value.role, ok
 }
 
+// Detached clears the bound role identity so the caller acts under the
+// operator's default session (e.g. keyring gh) instead of a bot identity.
+// Project and role metadata are preserved for logging.
+func Detached(ctx context.Context) context.Context {
+	projectID, role, _ := Binding(ctx)
+	return context.WithValue(ctx, sessionContextKey{}, runBinding{projectID: projectID, role: role})
+}
+
 func managerFromContext(ctx context.Context) *Manager {
 	if manager, ok := ctx.Value(managerContextKey{}).(*Manager); ok && manager != nil {
 		return manager

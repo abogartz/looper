@@ -1841,6 +1841,13 @@ func (a reviewerGitHubAdapter) SubmitReview(ctx context.Context, input githubinf
 	return a.gateway.SubmitReview(ctx, input)
 }
 
+func (a reviewerGitHubAdapter) ListPullRequestCheckRuns(ctx context.Context, input githubinfra.PullRequestCheckRunsInput) (githubinfra.PullRequestCheckRuns, error) {
+	if a.gateway == nil {
+		return githubinfra.PullRequestCheckRuns{}, fmt.Errorf("github gateway is not configured")
+	}
+	return a.gateway.ListPullRequestCheckRuns(ctx, input)
+}
+
 func (a reviewerGitHubAdapter) EnableAutoMerge(ctx context.Context, input githubinfra.EnableAutoMergeInput) error {
 	if client, ok, err := a.forgejo(ctx, input.Repo, input.CWD); ok || err != nil {
 		if err != nil {

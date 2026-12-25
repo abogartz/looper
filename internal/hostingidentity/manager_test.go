@@ -697,3 +697,15 @@ func TestGitHubAPIOriginMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestDetachedClearsSessionButKeepsMetadata(t *testing.T) {
+	ctx := context.WithValue(context.Background(), sessionContextKey{}, runBinding{projectID: "proj", role: "reviewer"})
+	got := Detached(ctx)
+	projectID, role, bound := Binding(got)
+	if !bound || projectID != "proj" || role != "reviewer" {
+		t.Fatalf("binding after Detached = %q %q %v, want proj reviewer true", projectID, role, bound)
+	}
+	if _, ok := FromContext(got); ok {
+		t.Fatal("FromContext must report no session after Detached")
+	}
+}

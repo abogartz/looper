@@ -14701,3 +14701,28 @@ func TestRunPublishStepRecordsVerifiedGitHubEventForAgentNativeReview(t *testing
 		t.Fatalf("lastPublishedHeadSha = %q, want abc123", got)
 	}
 }
+
+func TestOwnerApprovalChecksGreen(t *testing.T) {
+	if ownerApprovalChecksGreen(nil) {
+		t.Fatal("empty check list must not be green")
+	}
+	green := []githubinfra.PullRequestCheckRun{
+		{Name: "lint", Status: "completed", Conclusion: "success"},
+		{Name: "ci", Status: "completed", Conclusion: "SKIPPED"},
+	}
+	if !ownerApprovalChecksGreen(green) {
+		t.Fatal("all completed with success/neutral/skipped must be green")
+	}
+	pending := append(append([]githubinfra.PullRequestCheckRun{}, green...), githubinfra.PullRequestCheckRun{Name: "ci", Status: "in_progress"})
+	if ownerApprovalChecksGreen(pending) {
+		t.Fatal("pending check must not be green")
+	}
+	red := []githubinfra.PullRequestCheckRun{{Name: "ci", Status: "completed", Conclusion: "failure"}}
+	if ownerApprovalChecksGreen(red) {
+		t.Fatal("failed check must not be green")
+	}
+}
+
+func (f *fakeGitHubGateway) ListPullRequestCheckRuns(context.Context, githubinfra.PullRequestCheckRunsInput) (githubinfra.PullRequestCheckRuns, error) {
+	return githubinfra.PullRequestCheckRuns{}, nil
+}

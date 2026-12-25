@@ -551,12 +551,17 @@ type WorkerRoleConfig struct {
 }
 
 type ReviewerRoleConfig struct {
-	Identity     string                      `json:"identity,omitempty"`
-	Discovery    ReviewerRoleDiscoveryConfig `json:"discovery"`
-	Behavior     ReviewerConfig              `json:"behavior"`
-	AutoMerge    ReviewerAutoMergeConfig     `json:"autoMerge"`
-	Instructions string                      `json:"instructions,omitempty"`
-	Agent        *RoleAgentConfig            `json:"agent,omitempty"`
+	Identity  string                      `json:"identity,omitempty"`
+	Discovery ReviewerRoleDiscoveryConfig `json:"discovery"`
+	Behavior  ReviewerConfig              `json:"behavior"`
+	AutoMerge ReviewerAutoMergeConfig     `json:"autoMerge"`
+	// ApproveAsOwner posts a bare APPROVE under the operator's keyring
+	// session after the bot publishes a clean APPROVE review, gated on all
+	// check runs being green on the reviewed head. Best-effort: failures
+	// are logged, never fail the loop. Default off.
+	ApproveAsOwner bool             `json:"approveAsOwner,omitempty"`
+	Instructions   string           `json:"instructions,omitempty"`
+	Agent          *RoleAgentConfig `json:"agent,omitempty"`
 }
 
 type FixerLoopConfig struct {

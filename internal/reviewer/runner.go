@@ -393,6 +393,7 @@ type GitHubGateway interface {
 	ListIssueComments(context.Context, ViewPullRequestInput) ([]IssueComment, error)
 	UpdateIssueComment(context.Context, UpdateIssueCommentInput) error
 	SubmitReview(context.Context, githubinfra.SubmitReviewInput) error
+	ListPullRequestCheckRuns(context.Context, githubinfra.PullRequestCheckRunsInput) (githubinfra.PullRequestCheckRuns, error)
 	EnableAutoMerge(context.Context, githubinfra.EnableAutoMergeInput) error
 	AddPullRequestReaction(context.Context, PullRequestReactionInput) error
 	RemovePullRequestReaction(context.Context, PullRequestReactionInput) error
@@ -6126,6 +6127,59 @@ func (r *Runner) maybePublishCriteriaAnchoredCleanReview(ctx context.Context, in
 	return r.publishCriteriaApprovedReview(ctx, input, checkpoint, pending, detail, autoMergeCfg, issueRef, verification)
 }
 
+// ownerApprovalForCleanReview posts a bare APPROVE under the operator's
+// keyring session after the bot's clean APPROVE review is published, so the
+// owner sees a real approval pinned to the reviewed head. The merge queue's
+// conditional approve still runs later if the approval is dismissed.
+// Best-effort: every failure is logged and the loop continues.
+func (r *Runner) ownerApprovalForCleanReview(ctx context.Context, input stepInput, pending pendingReviewCheckpoint) {
+	if !r.ownerApprovalForProject(input.Project.ID) {
+		return
+	}
+	checks, err := r.github.ListPullRequestCheckRuns(ctx, githubinfra.PullRequestCheckRunsInput{Repo: input.Repo, Ref: pending.HeadSHA, CWD: input.Project.RepoPath})
+	if err != nil {
+		r.logger.Warn("owner approval skipped: check runs unavailable", map[string]any{"loopId": input.Loop.ID, "error": err.Error()})
+		return
+	}
+	if !ownerApprovalChecksGreen(checks.CheckRuns) {
+		r.logger.Info("owner approval skipped: checks not green", map[string]any{"loopId": input.Loop.ID, "headSha": pending.HeadSHA})
+		return
+	}
+	if err := r.github.SubmitReview(hostingidentity.Detached(ctx), githubinfra.SubmitReviewInput{Repo: input.Repo, PRNumber: input.PRNumber, Event: "APPROVE", Body: ownerApprovalBody(pending.HeadSHA), CommitID: pending.HeadSHA, CWD: input.Project.RepoPath}); err != nil {
+		r.logger.Warn("owner approval failed", map[string]any{"loopId": input.Loop.ID, "error": err.Error()})
+		return
+	}
+	r.logger.Info("owner approval posted", map[string]any{"loopId": input.Loop.ID, "headSha": pending.HeadSHA})
+}
+
+func (r *Runner) ownerApprovalForProject(projectID string) bool {
+	if r.projectRoleConfig == nil {
+		return false
+	}
+	return config.ProjectRoleConfigs(*r.projectRoleConfig, projectID).Reviewer.ApproveAsOwner
+}
+
+func ownerApprovalChecksGreen(checks []githubinfra.PullRequestCheckRun) bool {
+	if len(checks) == 0 {
+		return false
+	}
+	for _, c := range checks {
+		if c.Status != "completed" {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(c.Conclusion)) {
+		case "success", "neutral", "skipped":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func ownerApprovalBody(headSHA string) string {
+	return fmt.Sprintf("Owner approval under the keyring session after the bot review passed on head %s; the review above carries the substance.", headSHA)
+}
+
 func (r *Runner) publishCleanReviewWithoutCriteria(ctx context.Context, input stepInput, checkpoint reviewerCheckpoint, pending pendingReviewCheckpoint, detail PullRequestDetail) (*criteriaPublishResult, error) {
 	policy := r.effectiveReviewEvents(input.Project.ID, input.Loop.MetadataJSON)
 	if policy.Clean != config.ReviewerReviewEventApprove {
@@ -6142,6 +6196,9 @@ func (r *Runner) publishCleanReviewWithoutCriteria(ctx context.Context, input st
 	if err := r.applyVerifiedReviewSideEffects(ctx, input, checkpoint, detail, marker); err != nil {
 		return nil, err
 	}
+	if marker.Event == ReviewEventApprove {
+		r.ownerApprovalForCleanReview(ctx, input, pending)
+	}
 	return &criteriaPublishResult{reviewEvent: marker.Event, marker: marker}, nil
 }
 
@@ -6157,6 +6214,7 @@ func (r *Runner) publishCriteriaApprovedReview(ctx context.Context, input stepIn
 	if marker.Event != ReviewEventApprove {
 		return &criteriaPublishResult{reviewEvent: marker.Event, marker: marker}, nil
 	}
+	r.ownerApprovalForCleanReview(ctx, input, pending)
 	decision, err := r.decideAutoMerge(ctx, input, detail, autoMergeCfg, issueRef)
 	if err != nil {
 		return nil, err
