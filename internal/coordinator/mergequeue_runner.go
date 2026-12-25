@@ -189,7 +189,7 @@ func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd strin
 			Repo:     repo,
 			PRNumber: item.detail.Number,
 			Event:    "APPROVE",
-			Body:     "Merge queue: re-approved after syncing with the base branch; required checks are green.",
+			Body:     mergeQueueApprovalBody(snap.HeadSHA),
 			CommitID: snap.HeadSHA,
 			CWD:      cwd,
 		})
@@ -319,6 +319,10 @@ func (r *Runner) persistMergeQueueMarker(ctx context.Context, repo string, detai
 	}
 	_, err = r.github.CreateIssueComment(ctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: detail.Number, Body: body})
 	return err
+}
+
+func mergeQueueApprovalBody(headSHA string) string {
+	return fmt.Sprintf("## Merge queue re-approval\n\nRe-approved after syncing with the base branch; required checks are green on head %s.", headSHA)
 }
 
 func mergeQueueSuccess(conclusion string) bool {
