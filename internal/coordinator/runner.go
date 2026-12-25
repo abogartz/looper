@@ -85,6 +85,11 @@ type GitHubGateway interface {
 	ViewPullRequestMergeWatch(context.Context, githubinfra.ViewPullRequestInput) (githubinfra.PullRequestDetail, error)
 	ListPullRequestCheckRuns(context.Context, githubinfra.PullRequestCheckRunsInput) (githubinfra.PullRequestCheckRuns, error)
 	GetBranchProtection(context.Context, githubinfra.BranchProtectionInput) (githubinfra.BranchProtection, error)
+	UpdatePullRequestBranch(context.Context, githubinfra.ViewPullRequestInput) error
+	MergePullRequest(context.Context, githubinfra.MergePullRequestInput) error
+	ListWorkflowRuns(context.Context, githubinfra.ListWorkflowRunsInput) ([]githubinfra.WorkflowRunInfo, error)
+	RerunWorkflowRun(context.Context, githubinfra.RerunWorkflowRunInput) error
+	SubmitReview(context.Context, githubinfra.SubmitReviewInput) error
 }
 
 type RepositoryInspector interface {
@@ -242,6 +247,11 @@ func (r *Runner) DiscoverIssues(ctx context.Context, input DiscoveryInput) (Disc
 	mergeWatchRetriggers, err := r.applyMergeWatch(ctx, input.Repo, project.RepoPath, loaded, config.ProjectRoleConfigs(*r.config, input.ProjectID))
 	if err != nil {
 		return DiscoveryResult{}, err
+	}
+	if err := r.applyMergeQueue(ctx, input.ProjectID, input.Repo, project.RepoPath, config.ProjectRoleConfigs(*r.config, input.ProjectID)); err != nil {
+		if r.logger != nil {
+			r.logger.Warn("merge queue sweep failed", map[string]any{"repo": input.Repo, "error": err.Error()})
+		}
 	}
 	activeLoaded := filterLoadedIssues(loaded, mergeWatchRetriggers)
 

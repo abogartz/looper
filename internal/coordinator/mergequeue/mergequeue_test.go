@@ -1,0 +1,79 @@
+package mergequeue
+
+import (
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, time.December, 25, 0, 0, 0, 0, time.UTC)
+
+func openSnapshot(head string) PRSnapshot {
+	return PRSnapshot{Number: 1, State: "OPEN", HeadSHA: head, HasLabel: true, HasConflicts: false}
+}
+
+func greenRuns() []CheckRun {
+	return []CheckRun{{Name: "lint", Status: "completed", Conclusion: "success"}, {Name: "test", Status: "completed", Conclusion: "success"}}
+}
+
+func TestClassify(t *testing.T) {
+	t.Parallel()
+	cfg := Config{MaxReruns: 2, RequiredChecks: []string{"lint", "test"}}
+	for _, tc := range []struct {
+		name   string
+		snap   PRSnapshot
+		prior  *Marker
+		action Action
+		phase  Phase
+	}{
+		{"no label stops", PRSnapshot{Number: 1, State: "OPEN", HasLabel: false}, nil, ActionNone, ""},
+		{"halted marker stays put", openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseChecking, Reason: "settled red"}, ActionNone, PhaseChecking},
+		{"already merged", PRSnapshot{Number: 1, State: "MERGED", HeadSHA: "a", HasLabel: true}, nil, ActionNone, PhaseDone},
+		{"closed drops", PRSnapshot{Number: 1, State: "CLOSED", HeadSHA: "a", HasLabel: true}, nil, ActionDrop, PhaseDropped},
+		{"draft waits", PRSnapshot{Number: 1, State: "OPEN", IsDraft: true, HeadSHA: "a", HasLabel: true}, nil, ActionWait, PhaseQueued},
+		{"new pr updates branch", openSnapshot("a"), nil, ActionUpdateBranch, PhaseChecking},
+		{"new pr with conflicts drops", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, HasConflicts: true}, nil, ActionDrop, PhaseDropped},
+		{"drifted head re-updates", openSnapshot("b"), &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionUpdateBranch, PhaseChecking},
+		{"checking conflicts drop", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, HasConflicts: true}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionDrop, PhaseDropped},
+		{"pending checks wait", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "in_progress"}}}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionWait, PhaseChecking},
+		{"no runs yet waits", openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionWait, PhaseChecking},
+		{"green merges", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: greenRuns()}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionMerge, PhaseSettling},
+		{"red reruns within budget", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "completed", Conclusion: "failure"}}}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionRerun, PhaseChecking},
+		{"red drops at budget", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "completed", Conclusion: "failure"}}}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a", Reruns: 2}, ActionDrop, PhaseDropped},
+		{"settling waits", openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseSettling, HeadSHA: "a", SettlingAt: now.Format(time.RFC3339)}, ActionWaitSettle, PhaseSettling},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dec := Classify(tc.snap, tc.prior, cfg, now)
+			if dec.Action != tc.action {
+				t.Fatalf("action = %q, want %q (reason %q)", dec.Action, tc.action, dec.Reason)
+			}
+			if tc.phase != "" && dec.NextMarker.Phase != tc.phase {
+				t.Fatalf("phase = %q, want %q", dec.NextMarker.Phase, tc.phase)
+			}
+		})
+	}
+}
+
+func TestClassifyRerunIncrementsBudget(t *testing.T) {
+	t.Parallel()
+	cfg := Config{MaxReruns: 2, RequiredChecks: []string{"lint"}}
+	snap := PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "completed", Conclusion: "failure"}}}
+	dec := Classify(snap, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a", Reruns: 1}, cfg, now)
+	if dec.Action != ActionRerun || dec.NextMarker.Reruns != 2 {
+		t.Fatalf("got %q reruns=%d, want rerun with budget 2", dec.Action, dec.NextMarker.Reruns)
+	}
+}
+
+func TestCheckStatusRequiredSubset(t *testing.T) {
+	t.Parallel()
+	runs := []CheckRun{{Name: "lint", Status: "completed", Conclusion: "success"}, {Name: "smoke", Status: "in_progress"}}
+	if got := checkStatus(runs, []string{"lint", "test"}); got != "green" {
+		t.Fatalf("subset green: got %q", got)
+	}
+	if got := checkStatus(runs, []string{"lint", "smoke"}); got != "pending" {
+		t.Fatalf("subset pending: got %q", got)
+	}
+	if got := checkStatus(nil, []string{"lint"}); got != "pending" {
+		t.Fatalf("missing required: got %q", got)
+	}
+}

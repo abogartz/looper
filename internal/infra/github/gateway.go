@@ -1723,6 +1723,96 @@ func (g *Gateway) GetPullRequestHeadSHA(ctx context.Context, input ViewPullReque
 	return asString(row["headRefOid"]), nil
 }
 
+type MergePullRequestInput struct {
+	Repo     string
+	PRNumber int64
+	Method   string
+	CWD      string
+}
+
+func (g *Gateway) MergePullRequest(ctx context.Context, input MergePullRequestInput) error {
+	hostname, repo := splitRepoHostname(input.Repo)
+	method := strings.TrimSpace(input.Method)
+	if method == "" {
+		method = "merge"
+	}
+	args := []string{"api", "--method", "PUT", fmt.Sprintf("repos/%s/pulls/%d/merge", repo, input.PRNumber), "-f", "merge_method=" + method}
+	if hostname != "" {
+		args = append(args, "--hostname", hostname)
+	}
+	_, err := g.runGh(ctx, input.CWD, "", args...)
+	return err
+}
+
+type ListWorkflowRunsInput struct {
+	Repo   string
+	Branch string
+	Limit  int
+	CWD    string
+}
+
+type WorkflowRunInfo struct {
+	ID         int64
+	Name       string
+	HeadSHA    string
+	Status     string
+	Conclusion string
+	CreatedAt  string
+}
+
+func (g *Gateway) ListWorkflowRuns(ctx context.Context, input ListWorkflowRunsInput) ([]WorkflowRunInfo, error) {
+	hostname, repo := splitRepoHostname(input.Repo)
+	limit := input.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	args := []string{"api", fmt.Sprintf("repos/%s/actions/runs?per_page=%d&branch=%s", repo, limit, url.QueryEscape(input.Branch))}
+	if hostname != "" {
+		args = append(args, "--hostname", hostname)
+	}
+	result, err := g.runGh(ctx, input.CWD, "", args...)
+	if err != nil {
+		return nil, err
+	}
+	row, err := decodeJSONObject(result.Stdout)
+	if err != nil {
+		return nil, err
+	}
+	rawRuns, _ := row["workflow_runs"].([]any)
+	runs := make([]WorkflowRunInfo, 0, len(rawRuns))
+	for _, raw := range rawRuns {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		runs = append(runs, WorkflowRunInfo{
+			ID:         asInt64(m["databaseId"]),
+			Name:       asString(m["name"]),
+			HeadSHA:    asString(m["head_sha"]),
+			Status:     asString(m["status"]),
+			Conclusion: asString(m["conclusion"]),
+			CreatedAt:  asString(m["created_at"]),
+		})
+	}
+	return runs, nil
+}
+
+type RerunWorkflowRunInput struct {
+	Repo  string
+	RunID int64
+	CWD   string
+}
+
+func (g *Gateway) RerunWorkflowRun(ctx context.Context, input RerunWorkflowRunInput) error {
+	hostname, repo := splitRepoHostname(input.Repo)
+	args := []string{"api", "--method", "POST", fmt.Sprintf("repos/%s/actions/runs/%d/rerun-failed-jobs", repo, input.RunID)}
+	if hostname != "" {
+		args = append(args, "--hostname", hostname)
+	}
+	_, err := g.runGh(ctx, input.CWD, "", args...)
+	return err
+}
+
 func (g *Gateway) ResolveReviewThread(ctx context.Context, input ResolveReviewThreadInput) error {
 	thread, err := g.getReviewThread(ctx, input.ThreadID, input.CWD)
 	if err != nil {

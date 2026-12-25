@@ -1,0 +1,179 @@
+// Package mergequeue decides the next action for pull requests labeled for
+// daemon-side merging. The state machine is pure: Classify reads a snapshot
+// and a prior marker and returns one action plus the marker to persist after
+// it succeeds. It never calls GitHub. The runner executes actions and owns
+// settle-chain evaluation, which needs live workflow-run state.
+package mergequeue
+
+import (
+	"strings"
+	"time"
+)
+
+// MarkerStamp is the HTML comment that identifies a queue marker on a PR.
+const MarkerStamp = "<!-- looper:mergequeue -->"
+
+type Phase string
+
+const (
+	PhaseQueued   Phase = "queued"
+	PhaseChecking Phase = "checking"
+	PhaseSettling Phase = "settling"
+	PhaseDone     Phase = "done"
+	PhaseDropped  Phase = "dropped"
+)
+
+type Action string
+
+const (
+	ActionNone         Action = "none"
+	ActionUpdateBranch Action = "update-branch"
+	ActionWait         Action = "wait"
+	ActionRerun        Action = "rerun"
+	ActionMerge        Action = "merge"
+	ActionWaitSettle   Action = "wait-settle"
+	ActionDrop         Action = "drop"
+)
+
+type CheckRun struct {
+	Name       string
+	Status     string
+	Conclusion string
+}
+
+type PRSnapshot struct {
+	Number         int64
+	State          string
+	IsDraft        bool
+	HeadSHA        string
+	HasConflicts   bool
+	HasLabel       bool
+	ReviewDecision string
+	CheckRuns      []CheckRun
+}
+
+type Config struct {
+	Label          string
+	Strategy       string
+	RequiredChecks []string
+	MaxReruns      int
+}
+
+// Marker is the queue state persisted in a stamped PR comment. Reason set
+// means halted: the runner notifies once (Notified) and then leaves the PR
+// alone until a human clears it.
+type Marker struct {
+	PRNumber   int64  `json:"prNumber"`
+	HeadSHA    string `json:"headSha"`
+	Phase      Phase  `json:"phase"`
+	Reruns     int    `json:"reruns"`
+	MergedSHA  string `json:"mergedSha,omitempty"`
+	SettlingAt string `json:"settlingAt,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Notified   bool   `json:"notified,omitempty"`
+}
+
+type Decision struct {
+	Action     Action
+	Reason     string
+	NextMarker Marker
+}
+
+func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decision {
+	if !snap.HasLabel {
+		return Decision{Action: ActionNone, Reason: "label removed"}
+	}
+	if prior != nil && prior.Reason != "" {
+		return Decision{Action: ActionNone, Reason: prior.Reason, NextMarker: *prior}
+	}
+	if snap.State == "MERGED" {
+		return Decision{Action: ActionNone, Reason: "already merged", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDone, HeadSHA: snap.HeadSHA}}
+	}
+	if snap.State != "OPEN" {
+		return Decision{Action: ActionDrop, Reason: "pr closed", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA}}
+	}
+	if snap.IsDraft {
+		return Decision{Action: ActionWait, Reason: "draft", NextMarker: baseMarker(snap, prior, PhaseQueued)}
+	}
+	if snap.HeadSHA == "" {
+		return Decision{Action: ActionWait, Reason: "no head", NextMarker: baseMarker(snap, prior, PhaseQueued)}
+	}
+	phase, reruns := PhaseQueued, 0
+	if prior != nil {
+		phase, reruns = prior.Phase, prior.Reruns
+	}
+	switch phase {
+	case PhaseSettling:
+		return Decision{Action: ActionWaitSettle, Reason: "settling", NextMarker: *prior}
+	case PhaseChecking:
+		if snap.HeadSHA != prior.HeadSHA {
+			return Decision{Action: ActionUpdateBranch, Reason: "head drifted", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA, Reruns: reruns}}
+		}
+		if snap.HasConflicts {
+			return Decision{Action: ActionDrop, Reason: "merge conflicts", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
+		}
+		switch checkStatus(snap.CheckRuns, cfg.RequiredChecks) {
+		case "red":
+			if reruns < cfg.MaxReruns {
+				return Decision{Action: ActionRerun, Reason: "failed checks", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA, Reruns: reruns + 1}}
+			}
+			return Decision{Action: ActionDrop, Reason: "checks red after reruns", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
+		case "green":
+			return Decision{Action: ActionMerge, Reason: "checks green", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseSettling, HeadSHA: snap.HeadSHA, Reruns: reruns, SettlingAt: now.UTC().Format(time.RFC3339)}}
+		default:
+			return Decision{Action: ActionWait, Reason: "checks pending", NextMarker: baseMarker(snap, prior, PhaseChecking)}
+		}
+	}
+	if snap.HasConflicts {
+		return Decision{Action: ActionDrop, Reason: "merge conflicts", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA}}
+	}
+	return Decision{Action: ActionUpdateBranch, Reason: "queued", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA}}
+}
+
+func baseMarker(snap PRSnapshot, prior *Marker, phase Phase) Marker {
+	m := Marker{PRNumber: snap.Number, Phase: phase, HeadSHA: snap.HeadSHA}
+	if prior != nil {
+		m.Reruns = prior.Reruns
+	}
+	return m
+}
+
+// checkStatus returns "red", "green", or "pending" over the required checks.
+// Empty RequiredChecks means every check run on the head counts.
+func checkStatus(runs []CheckRun, required []string) string {
+	selected := runs
+	if len(required) > 0 {
+		want := make(map[string]bool, len(required))
+		for _, name := range required {
+			want[strings.ToLower(strings.TrimSpace(name))] = true
+		}
+		selected = nil
+		for _, run := range runs {
+			if want[strings.ToLower(strings.TrimSpace(run.Name))] {
+				selected = append(selected, run)
+			}
+		}
+		if len(selected) == 0 {
+			return "pending"
+		}
+	}
+	if len(selected) == 0 {
+		return "pending"
+	}
+	seen := 0
+	for _, run := range selected {
+		if !strings.EqualFold(run.Status, "completed") {
+			return "pending"
+		}
+		seen++
+		switch strings.ToLower(run.Conclusion) {
+		case "success", "neutral", "skipped":
+		default:
+			return "red"
+		}
+	}
+	if seen == 0 {
+		return "pending"
+	}
+	return "green"
+}

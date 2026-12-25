@@ -1449,6 +1449,21 @@ func (s *stubCoordinatorGitHub) GetBranchProtection(_ context.Context, input git
 	}
 	return s.branchProtection[input.Branch], nil
 }
+func (s *stubCoordinatorGitHub) UpdatePullRequestBranch(_ context.Context, _ githubinfra.ViewPullRequestInput) error {
+	return nil
+}
+func (s *stubCoordinatorGitHub) MergePullRequest(_ context.Context, _ githubinfra.MergePullRequestInput) error {
+	return nil
+}
+func (s *stubCoordinatorGitHub) ListWorkflowRuns(_ context.Context, _ githubinfra.ListWorkflowRunsInput) ([]githubinfra.WorkflowRunInfo, error) {
+	return nil, nil
+}
+func (s *stubCoordinatorGitHub) RerunWorkflowRun(_ context.Context, _ githubinfra.RerunWorkflowRunInput) error {
+	return nil
+}
+func (s *stubCoordinatorGitHub) SubmitReview(_ context.Context, _ githubinfra.SubmitReviewInput) error {
+	return nil
+}
 
 type stubCoordinatorNetwork struct {
 	status             protocol.NodeStatusResponse

@@ -1357,6 +1357,9 @@ func mergeCoordinatorRoleConfig(config *CoordinatorRoleConfig, partial PartialCo
 	if partial.MergeWatch != nil {
 		mergeCoordinatorMergeWatchConfig(&config.MergeWatch, *partial.MergeWatch)
 	}
+	if partial.MergeQueue != nil {
+		mergeCoordinatorMergeQueueConfig(&config.MergeQueue, *partial.MergeQueue)
+	}
 }
 
 func mergeCoordinatorTriageConfig(config *CoordinatorTriageConfig, partial PartialCoordinatorTriageConfig) {
@@ -1437,6 +1440,36 @@ func mergeCoordinatorMergeWatchConfig(config *CoordinatorMergeWatchConfig, parti
 	}
 	if partial.MaxIndeterminateDuration != nil {
 		config.MaxIndeterminateDuration = *partial.MaxIndeterminateDuration
+	}
+}
+
+func mergeCoordinatorMergeQueueConfig(config *CoordinatorMergeQueueConfig, partial PartialCoordinatorMergeQueueConfig) {
+	if partial.Enabled != nil {
+		config.Enabled = *partial.Enabled
+	}
+	if partial.Label != nil {
+		config.Label = *partial.Label
+	}
+	if partial.Strategy != nil {
+		config.Strategy = *partial.Strategy
+	}
+	if partial.RequiredChecks != nil {
+		config.RequiredChecks = *partial.RequiredChecks
+	}
+	if partial.MaxReruns != nil {
+		config.MaxReruns = *partial.MaxReruns
+	}
+	if partial.SettleTimeout != nil {
+		config.SettleTimeout = *partial.SettleTimeout
+	}
+	if partial.MergeIdentity != nil {
+		config.MergeIdentity = *partial.MergeIdentity
+	}
+	if partial.ApproveIdentity != nil {
+		config.ApproveIdentity = *partial.ApproveIdentity
+	}
+	if partial.NotifyIdentity != nil {
+		config.NotifyIdentity = *partial.NotifyIdentity
 	}
 }
 

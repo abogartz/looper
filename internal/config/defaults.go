@@ -208,6 +208,16 @@ func DefaultConfig(cwd string) (Config, error) {
 					TransientRetries:         3,
 					MaxIndeterminateDuration: "15m",
 				},
+				MergeQueue: CoordinatorMergeQueueConfig{
+					Enabled:         false,
+					Label:           "looper:merge",
+					Strategy:        "merge",
+					MaxReruns:       2,
+					SettleTimeout:   "20m",
+					MergeIdentity:   "fixer",
+					ApproveIdentity: "reviewer",
+					NotifyIdentity:  "triager",
+				},
 			},
 			Planner: PlannerRoleConfig{
 				AutoDiscovery: true,

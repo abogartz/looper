@@ -234,6 +234,17 @@
             "apiTimeoutSeconds": 10,
             "apiRetryAttempts": 3
           },
+          "mergeQueue": {
+            "approveIdentity": "reviewer",
+            "enabled": false,
+            "label": "looper:merge",
+            "maxReruns": 2,
+            "mergeIdentity": "fixer",
+            "notifyIdentity": "triager",
+            "requiredChecks": null,
+            "settleTimeout": "20m",
+            "strategy": "merge"
+          },
           "mergeWatch": {
             "maxIndeterminateDuration": "15m",
             "transientRetries": 3

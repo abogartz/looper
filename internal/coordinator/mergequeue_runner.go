@@ -1,0 +1,333 @@
+package coordinator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nexu-io/looper/internal/config"
+	"github.com/nexu-io/looper/internal/coordinator/mergequeue"
+	"github.com/nexu-io/looper/internal/hostingidentity"
+	githubinfra "github.com/nexu-io/looper/internal/infra/github"
+)
+
+type mergeQueueItem struct {
+	detail githubinfra.PullRequestDetail
+	marker *mergequeue.Marker
+}
+
+// applyMergeQueue drives PRs labeled for daemon-side merging, one at a time.
+// The label is the authority to merge; the ruleset on the base branch is the
+// gate (required checks, approval, up-to-date) enforced server-side against
+// identities that carry no bypass. Errors log and leave state untouched so
+// the next sweep re-classifies; only Classify decides actions.
+func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd string, roles config.RoleConfigs) error {
+	cfg := roles.Coordinator.MergeQueue
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.MergeIdentity) == "" || strings.TrimSpace(cfg.ApproveIdentity) == "" || strings.TrimSpace(cfg.NotifyIdentity) == "" {
+		return fmt.Errorf("merge queue: mergeIdentity, approveIdentity, and notifyIdentity must all be set")
+	}
+	label := strings.TrimSpace(cfg.Label)
+	if label == "" {
+		label = "looper:merge"
+	}
+	strategy := strings.TrimSpace(cfg.Strategy)
+	if strategy == "" {
+		strategy = "merge"
+	}
+	settleTimeout, err := time.ParseDuration(strings.TrimSpace(cfg.SettleTimeout))
+	if err != nil || settleTimeout <= 0 {
+		settleTimeout = 20 * time.Minute
+	}
+	mqCfg := mergequeue.Config{Label: label, Strategy: strategy, RequiredChecks: cfg.RequiredChecks, MaxReruns: cfg.MaxReruns}
+
+	prs, err := r.github.ListOpenPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: cwd, Label: label, Limit: 50})
+	if err != nil {
+		return err
+	}
+	items := make([]mergeQueueItem, 0, len(prs))
+	for _, s := range prs {
+		detail, err := r.github.ViewPullRequest(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: s.Number, CWD: cwd})
+		if err != nil {
+			return err
+		}
+		marker, _ := findMergeQueueMarker(detail.IssueComments)
+		items = append(items, mergeQueueItem{detail: detail, marker: marker})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].detail.Number < items[j].detail.Number })
+	for _, item := range items {
+		if item.marker != nil && (item.marker.Phase == mergequeue.PhaseChecking || item.marker.Phase == mergequeue.PhaseSettling) {
+			return nil // serial: one PR in flight at a time
+		}
+	}
+	var target *mergeQueueItem
+	for i := range items {
+		if items[i].marker == nil || items[i].marker.Phase == mergequeue.PhaseQueued {
+			target = &items[i]
+			break
+		}
+	}
+	if target == nil {
+		return nil
+	}
+	snap, err := r.mergeQueueSnapshot(ctx, repo, cwd, target.detail, label)
+	if err != nil {
+		return err
+	}
+	dec := mergequeue.Classify(snap, target.marker, mqCfg, r.now().UTC())
+	switch dec.Action {
+	case mergequeue.ActionUpdateBranch:
+		return r.mergeQueueUpdateBranch(ctx, projectID, repo, cwd, cfg, *target, dec)
+	case mergequeue.ActionRerun:
+		return r.mergeQueueRerun(ctx, projectID, repo, cwd, cfg, *target, snap, dec)
+	case mergequeue.ActionMerge:
+		return r.mergeQueueMerge(ctx, projectID, repo, cwd, cfg, *target, snap, strategy, dec)
+	case mergequeue.ActionWaitSettle:
+		return r.mergeQueueSettle(ctx, projectID, repo, cwd, cfg, *target, settleTimeout)
+	case mergequeue.ActionDrop:
+		return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, *target, dec)
+	}
+	return nil
+}
+
+func (r *Runner) mergeQueueSnapshot(ctx context.Context, repo, cwd string, detail githubinfra.PullRequestDetail, label string) (mergequeue.PRSnapshot, error) {
+	snap := mergequeue.PRSnapshot{
+		Number:         detail.Number,
+		State:          detail.State,
+		IsDraft:        detail.IsDraft,
+		HeadSHA:        detail.HeadSHA,
+		HasConflicts:   detail.HasConflicts,
+		ReviewDecision: detail.ReviewDecision,
+	}
+	for _, l := range detail.Labels {
+		if strings.EqualFold(strings.TrimSpace(l), label) {
+			snap.HasLabel = true
+			break
+		}
+	}
+	checks, err := r.github.ListPullRequestCheckRuns(ctx, githubinfra.PullRequestCheckRunsInput{Repo: repo, Ref: detail.HeadSHA, CWD: cwd})
+	if err != nil {
+		return snap, err
+	}
+	for _, c := range checks.CheckRuns {
+		snap.CheckRuns = append(snap.CheckRuns, mergequeue.CheckRun{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion})
+	}
+	return snap, nil
+}
+
+func (r *Runner) mergeQueueUpdateBranch(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, dec mergequeue.Decision) error {
+	bctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.MergeIdentity)
+	if err != nil {
+		return err
+	}
+	err = r.github.UpdatePullRequestBranch(bctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: item.detail.Number, CWD: cwd})
+	var conflictErr *githubinfra.MergeConflictError
+	if errors.As(err, &conflictErr) {
+		return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, item, mergequeue.Decision{
+			Action:     mergequeue.ActionDrop,
+			Reason:     "merge conflicts",
+			NextMarker: mergequeue.Marker{PRNumber: item.detail.Number, Phase: mergequeue.PhaseDropped, HeadSHA: item.detail.HeadSHA},
+		})
+	}
+	if err != nil {
+		r.logMergeQueue("update-branch failed", repo, item.detail.Number, err)
+		return nil
+	}
+	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+}
+
+func (r *Runner) mergeQueueRerun(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, dec mergequeue.Decision) error {
+	bctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.MergeIdentity)
+	if err != nil {
+		return err
+	}
+	runs, err := r.github.ListWorkflowRuns(bctx, githubinfra.ListWorkflowRunsInput{Repo: repo, Branch: item.detail.HeadRefName, Limit: 20, CWD: cwd})
+	if err != nil {
+		return err
+	}
+	failedRun := int64(0)
+	for _, run := range runs {
+		if run.HeadSHA != snap.HeadSHA || !strings.EqualFold(run.Status, "completed") || mergeQueueSuccess(run.Conclusion) {
+			continue
+		}
+		if run.ID > failedRun {
+			failedRun = run.ID
+		}
+	}
+	if failedRun == 0 {
+		// No run found for this head (fork PRs run outside the branch listing):
+		// consume the budget so the queue drains instead of looping.
+		r.logMergeQueue("no failed workflow run found for head; consuming rerun budget", repo, item.detail.Number, nil)
+	} else if err := r.github.RerunWorkflowRun(bctx, githubinfra.RerunWorkflowRunInput{Repo: repo, RunID: failedRun, CWD: cwd}); err != nil {
+		r.logMergeQueue("rerun failed", repo, item.detail.Number, err)
+		return nil
+	}
+	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+}
+
+func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, strategy string, dec mergequeue.Decision) error {
+	if !strings.EqualFold(strings.TrimSpace(item.detail.ReviewDecision), "APPROVED") {
+		actx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.ApproveIdentity)
+		if err != nil {
+			return err
+		}
+		err = r.github.SubmitReview(actx, githubinfra.SubmitReviewInput{
+			Repo:     repo,
+			PRNumber: item.detail.Number,
+			Event:    "APPROVE",
+			Body:     "Merge queue: re-approved after syncing with the base branch; required checks are green.",
+			CommitID: snap.HeadSHA,
+			CWD:      cwd,
+		})
+		if err != nil {
+			r.logMergeQueue("approve failed", repo, item.detail.Number, err)
+			return err
+		}
+	}
+	mctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.MergeIdentity)
+	if err != nil {
+		return err
+	}
+	if err := r.github.MergePullRequest(mctx, githubinfra.MergePullRequestInput{Repo: repo, PRNumber: item.detail.Number, Method: strategy, CWD: cwd}); err != nil {
+		r.logMergeQueue("merge failed", repo, item.detail.Number, err)
+		return nil
+	}
+	return r.persistMergeQueueMarker(mctx, repo, item.detail, dec.NextMarker)
+}
+
+func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, settleTimeout time.Duration) error {
+	marker := item.marker
+	settlingAt, err := time.Parse(time.RFC3339, marker.SettlingAt)
+	if err != nil {
+		settlingAt = r.now().UTC()
+	}
+	rctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+	if err != nil {
+		return err
+	}
+	runs, err := r.github.ListWorkflowRuns(rctx, githubinfra.ListWorkflowRunsInput{Repo: repo, Branch: "main", Limit: 30, CWD: cwd})
+	if err != nil {
+		return err
+	}
+	cutoff := settlingAt.UTC().Format(time.RFC3339)
+	pending, failed := false, ""
+	haveCI, haveRelease, haveFanout := false, false, false
+	for _, run := range runs {
+		if run.CreatedAt < cutoff {
+			continue
+		}
+		switch strings.ToLower(run.Name) {
+		case "ci":
+			haveCI = true
+		case "release":
+			haveRelease = true
+		case "fan-out publish":
+			haveFanout = true
+		}
+		if !strings.EqualFold(run.Status, "completed") {
+			pending = true
+			continue
+		}
+		if !mergeQueueSuccess(run.Conclusion) && failed == "" {
+			failed = fmt.Sprintf("%s run concluded %s", run.Name, run.Conclusion)
+		}
+	}
+	halt := func(reason string) error {
+		body := fmt.Sprintf("Merge queue halted: %s. The merge landed, but the post-merge pipeline did not settle. Remove the `%s` label to skip this PR, or fix the pipeline and re-label.", reason, cfg.Label)
+		if _, cerr := r.github.CreateIssueComment(rctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); cerr != nil {
+			return cerr
+		}
+		halted := *marker
+		halted.Reason = reason
+		halted.Notified = true
+		return r.persistMergeQueueMarker(rctx, repo, item.detail, halted)
+	}
+	if failed != "" {
+		return halt(failed)
+	}
+	if pending || !haveCI || !haveRelease || !haveFanout {
+		if r.now().UTC().After(settlingAt.Add(settleTimeout)) {
+			return halt("settle timed out")
+		}
+		return nil
+	}
+	done := *marker
+	done.Phase = mergequeue.PhaseDone
+	done.Reason = ""
+	if err := r.persistMergeQueueMarker(rctx, repo, item.detail, done); err != nil {
+		return err
+	}
+	return r.github.RemovePullRequestLabels(rctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: item.detail.Number, Labels: []string{cfg.Label}, CWD: cwd})
+}
+
+func (r *Runner) mergeQueueDrop(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, dec mergequeue.Decision) error {
+	bctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+	if err != nil {
+		return err
+	}
+	label := strings.TrimSpace(cfg.Label)
+	if label == "" {
+		label = "looper:merge"
+	}
+	if err := r.github.RemovePullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: item.detail.Number, Labels: []string{label}, CWD: cwd}); err != nil {
+		return err
+	}
+	body := fmt.Sprintf("Merge queue: removed the `%s` label — %s. Fix the issue and re-label to retry.", label, dec.Reason)
+	if _, err := r.github.CreateIssueComment(bctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); err != nil {
+		return err
+	}
+	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+}
+
+func findMergeQueueMarker(comments []githubinfra.CommentInfo) (*mergequeue.Marker, *githubinfra.CommentInfo) {
+	for i := len(comments) - 1; i >= 0; i-- {
+		idx := strings.Index(comments[i].Body, mergequeue.MarkerStamp)
+		if idx < 0 {
+			continue
+		}
+		var m mergequeue.Marker
+		if json.Unmarshal([]byte(strings.TrimSpace(comments[i].Body[idx+len(mergequeue.MarkerStamp):])), &m) == nil {
+			c := comments[i]
+			return &m, &c
+		}
+	}
+	return nil, nil
+}
+
+func (r *Runner) persistMergeQueueMarker(ctx context.Context, repo string, detail githubinfra.PullRequestDetail, marker mergequeue.Marker) error {
+	payload, err := json.Marshal(marker)
+	if err != nil {
+		return err
+	}
+	body := mergequeue.MarkerStamp + "\n" + string(payload)
+	if _, c := findMergeQueueMarker(detail.IssueComments); c != nil {
+		return r.github.UpdateIssueComment(ctx, githubinfra.UpdateIssueCommentInput{Repo: repo, CommentID: c.ID, Body: body})
+	}
+	_, err = r.github.CreateIssueComment(ctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: detail.Number, Body: body})
+	return err
+}
+
+func mergeQueueSuccess(conclusion string) bool {
+	switch strings.ToLower(strings.TrimSpace(conclusion)) {
+	case "success", "neutral", "skipped":
+		return true
+	}
+	return false
+}
+
+func (r *Runner) logMergeQueue(action, repo string, pr int64, err error) {
+	if r.logger == nil {
+		return
+	}
+	contextMap := map[string]any{"repo": repo, "pr": pr, "action": action}
+	if err != nil {
+		contextMap["error"] = err.Error()
+	}
+	r.logger.Warn("merge queue", contextMap)
+}

@@ -621,6 +621,17 @@ type CoordinatorMergeWatchConfig struct {
 	MaxIndeterminateDuration string `json:"maxIndeterminateDuration"`
 }
 
+type CoordinatorMergeQueueConfig struct {
+	Enabled         bool     `json:"enabled"`
+	Label           string   `json:"label"`
+	Strategy        string   `json:"strategy"`
+	RequiredChecks  []string `json:"requiredChecks"`
+	MaxReruns       int      `json:"maxReruns"`
+	SettleTimeout   string   `json:"settleTimeout"`
+	MergeIdentity   string   `json:"mergeIdentity"`
+	ApproveIdentity string   `json:"approveIdentity"`
+	NotifyIdentity  string   `json:"notifyIdentity"`
+}
 type CoordinatorRoleConfig struct {
 	Identity     string                        `json:"identity,omitempty"`
 	Enabled      bool                          `json:"enabled"`
@@ -629,6 +640,7 @@ type CoordinatorRoleConfig struct {
 	Dispatch     CoordinatorDispatchConfig     `json:"dispatch"`
 	Dependencies CoordinatorDependenciesConfig `json:"dependencies"`
 	MergeWatch   CoordinatorMergeWatchConfig   `json:"mergeWatch"`
+	MergeQueue   CoordinatorMergeQueueConfig   `json:"mergeQueue"`
 }
 
 type RoleConfigs struct {
@@ -1150,6 +1162,17 @@ type PartialCoordinatorMergeWatchConfig struct {
 	MaxIndeterminateDuration *string `json:"maxIndeterminateDuration,omitempty"`
 }
 
+type PartialCoordinatorMergeQueueConfig struct {
+	Enabled         *bool     `json:"enabled,omitempty"`
+	Label           *string   `json:"label,omitempty"`
+	Strategy        *string   `json:"strategy,omitempty"`
+	RequiredChecks  *[]string `json:"requiredChecks,omitempty"`
+	MaxReruns       *int      `json:"maxReruns,omitempty"`
+	SettleTimeout   *string   `json:"settleTimeout,omitempty"`
+	MergeIdentity   *string   `json:"mergeIdentity,omitempty"`
+	ApproveIdentity *string   `json:"approveIdentity,omitempty"`
+	NotifyIdentity  *string   `json:"notifyIdentity,omitempty"`
+}
 type PartialCoordinatorRoleConfig struct {
 	Identity     *string                               `json:"identity,omitempty"`
 	Enabled      *bool                                 `json:"enabled,omitempty"`
@@ -1158,6 +1181,7 @@ type PartialCoordinatorRoleConfig struct {
 	Dispatch     *PartialCoordinatorDispatchConfig     `json:"dispatch,omitempty"`
 	Dependencies *PartialCoordinatorDependenciesConfig `json:"dependencies,omitempty"`
 	MergeWatch   *PartialCoordinatorMergeWatchConfig   `json:"mergeWatch,omitempty"`
+	MergeQueue   *PartialCoordinatorMergeQueueConfig   `json:"mergeQueue,omitempty"`
 }
 
 type PartialRoleConfigs struct {
