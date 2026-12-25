@@ -179,6 +179,21 @@ func (r *Runner) mergeQueueRerun(ctx context.Context, projectID, repo, cwd strin
 	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
 }
 
+// mergeQueueNotifyContext binds the notify identity by name. It is a bare
+// identity name, not a role, so Rebind rejects it; this follows the planner's
+// architect-step pattern (ResolveNamedHostingIdentity + BindResolved) and
+// falls back to the coordinator role binding when no such identity exists.
+func (r *Runner) mergeQueueNotifyContext(ctx context.Context, projectID, identity string) (context.Context, error) {
+	resolved, selected, err := config.ResolveNamedHostingIdentity(*r.config, projectID, identity, identity)
+	if err != nil {
+		return nil, err
+	}
+	if selected {
+		return hostingidentity.BindResolved(ctx, resolved)
+	}
+	return hostingidentity.Rebind(ctx, *r.config, projectID, "coordinator")
+}
+
 func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, strategy string, dec mergequeue.Decision) error {
 	if !strings.EqualFold(strings.TrimSpace(item.detail.ReviewDecision), "APPROVED") {
 		// GitHub rulesets do not count GitHub App approvals toward required
@@ -187,7 +202,7 @@ func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd strin
 		// the head commit. A human must approve. Notify once, then wait:
 		// re-approving as a bot or retrying the merge never changes the outcome.
 		if item.marker != nil && !item.marker.Notified {
-			nctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+			nctx, err := r.mergeQueueNotifyContext(ctx, projectID, cfg.NotifyIdentity)
 			if err != nil {
 				return err
 			}
@@ -218,7 +233,7 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 	if err != nil {
 		settlingAt = r.now().UTC()
 	}
-	rctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+	rctx, err := r.mergeQueueNotifyContext(ctx, projectID, cfg.NotifyIdentity)
 	if err != nil {
 		return err
 	}
@@ -278,7 +293,7 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 }
 
 func (r *Runner) mergeQueueDrop(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, dec mergequeue.Decision) error {
-	bctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+	bctx, err := r.mergeQueueNotifyContext(ctx, projectID, cfg.NotifyIdentity)
 	if err != nil {
 		return err
 	}
