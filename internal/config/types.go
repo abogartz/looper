@@ -1096,12 +1096,14 @@ type PartialWorkerRoleConfig struct {
 }
 
 type PartialReviewerRoleConfig struct {
-	Identity     *string                             `json:"identity,omitempty"`
-	Discovery    *PartialReviewerRoleDiscoveryConfig `json:"discovery,omitempty"`
-	Behavior     *PartialReviewerConfig              `json:"behavior,omitempty"`
-	AutoMerge    *PartialReviewerAutoMergeConfig     `json:"autoMerge,omitempty"`
-	Instructions *string                             `json:"instructions,omitempty"`
-	Agent        *RoleAgentConfig                    `json:"agent,omitempty"`
+	Identity  *string                             `json:"identity,omitempty"`
+	Discovery *PartialReviewerRoleDiscoveryConfig `json:"discovery,omitempty"`
+	Behavior  *PartialReviewerConfig              `json:"behavior,omitempty"`
+	AutoMerge *PartialReviewerAutoMergeConfig     `json:"autoMerge,omitempty"`
+	// ApproveAsOwner mirrors ReviewerRoleConfig.ApproveAsOwner.
+	ApproveAsOwner *bool            `json:"approveAsOwner,omitempty"`
+	Instructions   *string          `json:"instructions,omitempty"`
+	Agent          *RoleAgentConfig `json:"agent,omitempty"`
 
 	AutoDiscovery *bool                              `json:"autoDiscovery,omitempty"`
 	Triggers      *PartialReviewerRoleTriggersConfig `json:"triggers,omitempty"`

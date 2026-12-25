@@ -1529,6 +1529,9 @@ func mergeReviewerRoleConfig(config *ReviewerRoleConfig, partial PartialReviewer
 	if partial.AutoMerge != nil {
 		mergeReviewerAutoMergeConfig(&config.AutoMerge, *partial.AutoMerge)
 	}
+	if partial.ApproveAsOwner != nil {
+		config.ApproveAsOwner = *partial.ApproveAsOwner
+	}
 	if partial.Instructions != nil {
 		config.Instructions = *partial.Instructions
 	}
