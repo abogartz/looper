@@ -390,28 +390,15 @@ export function OverviewPage({
     [manualRows, projectId],
   );
 
-  // Compact active-loops order: running first (oldest first), then
-  // manual-intervention, queued/backing-off, paused, everything else.
+  // The front page lists only loops that are actually running. Queued,
+  // paused, and manual-intervention loops are noise here; the
+  // Needs-attention panel and the Loops page still cover them.
   const activeSortedRows = useMemo(() => {
-    const rank = (run: ActiveRun): number => {
-      if (run.status === "running" || run.loopStatus === "running") return 0;
-      if (run.displayStatus === "manual_intervention") return 1;
-      if (
-        run.status === "queued" ||
-        run.loopStatus === "queued" ||
-        run.displayStatus === "backing_off"
-      )
-        return 2;
-      if (run.loopStatus === "paused") return 3;
-      return 4;
-    };
     const startedMs = (run: ActiveRun) =>
       run.startedAt ? Date.parse(run.startedAt) : Number.POSITIVE_INFINITY;
-    return [...runningRows].sort((a, b) => {
-      const byRank = rank(a) - rank(b);
-      if (byRank !== 0) return byRank;
-      return startedMs(a) - startedMs(b);
-    });
+    return runningRows
+      .filter((run) => run.status === "running" || run.loopStatus === "running")
+      .sort((a, b) => startedMs(a) - startedMs(b));
   }, [runningRows]);
 
   const mergeQueueItems = useMemo(() => {
@@ -588,7 +575,7 @@ export function OverviewPage({
             }
             actions={
               <span className="mono text-[11px] text-[var(--text-muted)]">
-                {activeSortedRows.length} total · {runningNowRows.length} running
+                {activeSortedRows.length} running
               </span>
             }
           >
