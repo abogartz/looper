@@ -2859,7 +2859,7 @@ func (g *Gateway) UpdatePullRequestBranch(ctx context.Context, input ViewPullReq
 		if msg := err.Error(); strings.Contains(msg, "merge conflict") || strings.Contains(msg, "not mergeable") {
 			return &MergeConflictError{Repo: input.Repo, PRNumber: input.PRNumber}
 		}
-		if strings.Contains(err.Error(), "already up to date") {
+		if strings.Contains(err.Error(), "already up to date") || strings.Contains(err.Error(), "no new commits on the base branch") {
 			return nil
 		}
 	}
