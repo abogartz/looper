@@ -1782,9 +1782,12 @@ func (g *Gateway) ListWorkflowRuns(ctx context.Context, input ListWorkflowRunsIn
 	}
 	// Trim to the fields the queue reads: 30 full run objects measured
 	// 419KB live, over the 256KB gh output cap, which failed every settle
-	// evaluation.
+	// evaluation. REST workflow runs key the run id as "id"; "databaseId"
+	// does not exist on these objects and projects as null, which made
+	// every rerun lookup miss (#817/#821 burned the rerun budget on
+	// no-ops and dropped red PRs that deserved a real retry).
 	args := []string{"api", fmt.Sprintf("repos/%s/actions/runs?per_page=%d&branch=%s", repo, limit, url.QueryEscape(input.Branch)),
-		"--jq", `{workflow_runs: [.workflow_runs[] | {databaseId, name, head_sha, status, conclusion, created_at}]}`}
+		"--jq", workflowRunsJqProjection}
 	if hostname != "" {
 		args = append(args, "--hostname", hostname)
 	}
@@ -1792,7 +1795,15 @@ func (g *Gateway) ListWorkflowRuns(ctx context.Context, input ListWorkflowRunsIn
 	if err != nil {
 		return nil, err
 	}
-	row, err := decodeJSONObject(result.Stdout)
+	return parseWorkflowRunsJSON(result.Stdout)
+}
+
+// workflowRunsJqProjection is the --jq projection for the actions/runs
+// listing. Keep it in sync with parseWorkflowRunsJSON below.
+const workflowRunsJqProjection = `{workflow_runs: [.workflow_runs[] | {id, name, head_sha, status, conclusion, created_at}]}`
+
+func parseWorkflowRunsJSON(stdout string) ([]WorkflowRunInfo, error) {
+	row, err := decodeJSONObject(stdout)
 	if err != nil {
 		return nil, err
 	}
@@ -1804,7 +1815,7 @@ func (g *Gateway) ListWorkflowRuns(ctx context.Context, input ListWorkflowRunsIn
 			continue
 		}
 		runs = append(runs, WorkflowRunInfo{
-			ID:         asInt64(m["databaseId"]),
+			ID:         asInt64(m["id"]),
 			Name:       asString(m["name"]),
 			HeadSHA:    asString(m["head_sha"]),
 			Status:     asString(m["status"]),
