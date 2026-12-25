@@ -3936,7 +3936,10 @@ func buildDefaultSchedulerHandlersWithOptions(cfg config.Config, configPath stri
 			// still claim via always-present runners when vendor was removed
 			// (claimTypeSetsFromInput restricts unconfigured roles to snapshot items).
 			PlannerDiscoveryEnabled:  boolPtr(plannerConfigured && config.AnyProjectRoleAutoDiscoveryEnabled(cfg, "planner")),
-			CoordinatorEnabled:       func(projectID string) bool { return config.ProjectRoleConfigs(cfg, projectID).Coordinator.Enabled },
+			CoordinatorEnabled: func(projectID string) bool {
+				coordinator := config.ProjectRoleConfigs(cfg, projectID).Coordinator
+				return coordinator.Enabled || coordinator.MergeQueue.Enabled
+			},
 			ReviewerDiscoveryEnabled: boolPtr(reviewerConfigured && config.AnyProjectRoleAutoDiscoveryEnabled(cfg, "reviewer")),
 			FixerDiscoveryEnabled:    boolPtr(fixerConfigured && config.AnyProjectRoleAutoDiscoveryEnabled(cfg, "fixer")),
 			WorkerDiscoveryEnabled:   boolPtr(workerConfigured && config.AnyProjectRoleAutoDiscoveryEnabled(cfg, "worker")),

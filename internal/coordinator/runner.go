@@ -218,7 +218,17 @@ func (r *Runner) DiscoverIssues(ctx context.Context, input DiscoveryInput) (Disc
 	if err != nil {
 		return DiscoveryResult{}, err
 	}
-	if project.Archived || !roleCfg.Enabled {
+	if project.Archived {
+		return DiscoveryResult{Skipped: true}, nil
+	}
+	// The merge queue runs on its own flag: daemon-side work that does not
+	// require the coordinator role (triage, dispatch, merge watch) to be on.
+	if err := r.applyMergeQueue(ctx, input.ProjectID, input.Repo, project.RepoPath, config.ProjectRoleConfigs(*r.config, input.ProjectID)); err != nil {
+		if r.logger != nil {
+			r.logger.Warn("merge queue sweep failed", map[string]any{"repo": input.Repo, "error": err.Error()})
+		}
+	}
+	if !roleCfg.Enabled {
 		return DiscoveryResult{Skipped: true}, nil
 	}
 	issues, err := r.github.ListOpenIssues(ctx, githubinfra.ListOpenIssuesInput{Repo: input.Repo, CWD: project.RepoPath, Limit: 100})
@@ -247,11 +257,6 @@ func (r *Runner) DiscoverIssues(ctx context.Context, input DiscoveryInput) (Disc
 	mergeWatchRetriggers, err := r.applyMergeWatch(ctx, input.Repo, project.RepoPath, loaded, config.ProjectRoleConfigs(*r.config, input.ProjectID))
 	if err != nil {
 		return DiscoveryResult{}, err
-	}
-	if err := r.applyMergeQueue(ctx, input.ProjectID, input.Repo, project.RepoPath, config.ProjectRoleConfigs(*r.config, input.ProjectID)); err != nil {
-		if r.logger != nil {
-			r.logger.Warn("merge queue sweep failed", map[string]any{"repo": input.Repo, "error": err.Error()})
-		}
 	}
 	activeLoaded := filterLoadedIssues(loaded, mergeWatchRetriggers)
 
