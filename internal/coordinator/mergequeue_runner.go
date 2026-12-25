@@ -181,22 +181,25 @@ func (r *Runner) mergeQueueRerun(ctx context.Context, projectID, repo, cwd strin
 
 func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, strategy string, dec mergequeue.Decision) error {
 	if !strings.EqualFold(strings.TrimSpace(item.detail.ReviewDecision), "APPROVED") {
-		actx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.ApproveIdentity)
-		if err != nil {
-			return err
+		// GitHub rulesets do not count GitHub App approvals toward required
+		// reviews — the merge endpoint rejects with "approving review is
+		// required by reviewers with write access" even with bot approvals on
+		// the head commit. A human must approve. Notify once, then wait:
+		// re-approving as a bot or retrying the merge never changes the outcome.
+		if item.marker != nil && !item.marker.Notified {
+			nctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.NotifyIdentity)
+			if err != nil {
+				return err
+			}
+			body := "Merge queue: waiting for a human approving review. GitHub does not count bot approvals toward the ruleset, so a person with write access (not the PR author) needs to approve. The queue will merge automatically once it's approved."
+			if _, cerr := r.github.CreateIssueComment(nctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); cerr != nil {
+				return cerr
+			}
+			notified := *item.marker
+			notified.Notified = true
+			return r.persistMergeQueueMarker(nctx, repo, item.detail, notified)
 		}
-		err = r.github.SubmitReview(actx, githubinfra.SubmitReviewInput{
-			Repo:     repo,
-			PRNumber: item.detail.Number,
-			Event:    "APPROVE",
-			Body:     mergeQueueApprovalBody(snap.HeadSHA),
-			CommitID: snap.HeadSHA,
-			CWD:      cwd,
-		})
-		if err != nil {
-			r.logMergeQueue("approve failed", repo, item.detail.Number, err)
-			return err
-		}
+		return nil
 	}
 	mctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.MergeIdentity)
 	if err != nil {
@@ -319,10 +322,6 @@ func (r *Runner) persistMergeQueueMarker(ctx context.Context, repo string, detai
 	}
 	_, err = r.github.CreateIssueComment(ctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: detail.Number, Body: body})
 	return err
-}
-
-func mergeQueueApprovalBody(headSHA string) string {
-	return fmt.Sprintf("## Merge queue re-approval\n\nRe-approved after syncing with the base branch; required checks are green on head %s.", headSHA)
 }
 
 func mergeQueueSuccess(conclusion string) bool {
