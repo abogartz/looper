@@ -407,6 +407,34 @@ func TestRunDefaultSchedulerTickDiscoveryWakeIsBounded(t *testing.T) {
 		t.Fatalf("scheduler wake requests = %d, want one wake per claim phase that picked up discovered work", got)
 	}
 }
+func TestRunDefaultSchedulerTickReviewerDiscoveryUsesExplicitLimit(t *testing.T) {
+	t.Parallel()
+	workingDir := t.TempDir()
+	backupDir := t.TempDir()
+	coordinator := openMigratedCoordinator(t, filepath.Join(workingDir, "scheduler-reviewer-discovery-limit.sqlite"), backupDir)
+	repos := storage.NewRepositories(coordinator.DB())
+	now := time.Date(2026, time.April, 21, 8, 0, 0, 0, time.UTC)
+	nowISO := formatJavaScriptISOString(now)
+	insertSchedulerProject(t, repos, workingDir, nowISO)
+	reviewerRunner := &stubReviewerScheduler{}
+	if err := runDefaultSchedulerTick(context.Background(), defaultSchedulerTickInput{
+		Repos:             repos,
+		Now:               func() time.Time { return now },
+		MaxConcurrentRuns: 4,
+		AsyncRunner:       immediateSchedulerRunner{},
+		Reviewer:          reviewerRunner,
+	}); err != nil {
+		t.Fatalf("runDefaultSchedulerTick() error = %v", err)
+	}
+	if len(reviewerRunner.discoverCalls) != 1 {
+		t.Fatalf("reviewer discover calls = %d, want 1", len(reviewerRunner.discoverCalls))
+	}
+	// Regression: an unset limit falls back to the historical default of 30,
+	// which orphaned labeled PRs older than the newest 30.
+	if got := reviewerRunner.discoverCalls[0].Limit; got <= 30 {
+		t.Fatalf("reviewer discovery limit = %d, want explicit limit above the default of 30", got)
+	}
+}
 
 func TestIndependentClaimPassClaimsQueuedWorkWhileDiscoveryIsBlocked(t *testing.T) {
 	t.Parallel()

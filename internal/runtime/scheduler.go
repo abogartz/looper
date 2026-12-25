@@ -4186,7 +4186,10 @@ func runDefaultSchedulerTick(ctx context.Context, input defaultSchedulerTickInpu
 				break
 			}
 			appendErr(runSchedulerLane(input, "reviewer discovery", project.ID, repo, func() error {
-				result, err := input.Reviewer.DiscoverPullRequests(ctx, reviewer.DiscoveryInput{ProjectID: project.ID, Repo: repo, Snapshot: snapshot})
+				// Explicit limit: the historical default of 30 silently orphaned
+				// labeled PRs past the newest 30 (looper:ready overflow never
+				// produced queue items). Keep this above the gh default.
+				result, err := input.Reviewer.DiscoverPullRequests(ctx, reviewer.DiscoveryInput{ProjectID: project.ID, Repo: repo, Snapshot: snapshot, Limit: 100})
 				trackRunnableDiscovery(result.QueueItems)
 				return wrapSchedulerError("reviewer discovery", project.ID, repo, err)
 			}))
