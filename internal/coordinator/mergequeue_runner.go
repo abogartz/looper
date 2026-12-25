@@ -61,26 +61,11 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		items = append(items, mergeQueueItem{detail: detail, marker: marker})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].detail.Number < items[j].detail.Number })
-	// Serial: advance the one PR in flight (checking/settling); only start a
+	// Serial: advance the oldest in-flight PR (settling first — no merge may
+	// start while a PR's post-merge pipeline is unsettled); only start a
 	// fresh queued PR when nothing is in flight. An in-flight PR must never
 	// block its own advance.
-	var inFlight, queued *mergeQueueItem
-	for i := range items {
-		it := &items[i]
-		if it.marker != nil && (it.marker.Phase == mergequeue.PhaseChecking || it.marker.Phase == mergequeue.PhaseSettling) {
-			if inFlight == nil {
-				inFlight = it
-			}
-			continue
-		}
-		if queued == nil && (it.marker == nil || it.marker.Phase == mergequeue.PhaseQueued) {
-			queued = it
-		}
-	}
-	target := inFlight
-	if target == nil {
-		target = queued
-	}
+	target := pickMergeQueueTarget(items)
 	if target == nil {
 		return nil
 	}
@@ -100,6 +85,46 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		return r.mergeQueueSettle(ctx, projectID, repo, cwd, cfg, *target, settleTimeout)
 	case mergequeue.ActionDrop:
 		return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, *target, dec)
+	}
+	return nil
+}
+
+// pickMergeQueueTarget chooses the single PR the sweep advances. Serial
+// guarantee: no merge may start while a PR's post-merge pipeline is still
+// settling, so a settling PR is always advanced before a checking one; among
+// settling PRs the oldest SettlingAt goes first (a later-labeled PR with a
+// lower number must not starve it). Checking PRs are advanced in number
+// order; queued PRs only start when nothing is in flight.
+func pickMergeQueueTarget(items []mergeQueueItem) *mergeQueueItem {
+	sorted := make([]mergeQueueItem, len(items))
+	copy(sorted, items)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].detail.Number < sorted[j].detail.Number })
+	var inFlight, queued []*mergeQueueItem
+	for i := range sorted {
+		it := &sorted[i]
+		if it.marker != nil && (it.marker.Phase == mergequeue.PhaseChecking || it.marker.Phase == mergequeue.PhaseSettling) {
+			inFlight = append(inFlight, it)
+			continue
+		}
+		if it.marker == nil || it.marker.Phase == mergequeue.PhaseQueued {
+			queued = append(queued, it)
+		}
+	}
+	sort.SliceStable(inFlight, func(i, j int) bool {
+		si, sj := inFlight[i].marker.Phase == mergequeue.PhaseSettling, inFlight[j].marker.Phase == mergequeue.PhaseSettling
+		if si != sj {
+			return si
+		}
+		if si && sj && inFlight[i].marker.SettlingAt != inFlight[j].marker.SettlingAt {
+			return inFlight[i].marker.SettlingAt < inFlight[j].marker.SettlingAt
+		}
+		return false // stable: keep number order
+	})
+	if len(inFlight) > 0 {
+		return inFlight[0]
+	}
+	if len(queued) > 0 {
+		return queued[0]
 	}
 	return nil
 }
