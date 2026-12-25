@@ -734,6 +734,20 @@ func (g *Gateway) ListOpenPullRequests(ctx context.Context, input ListOpenPullRe
 	return g.listOpenPullRequestsRaw(ctx, input)
 }
 
+// ListLabeledPullRequests lists pull requests carrying the label in any
+// state. The merge queue needs merged PRs to stay visible: a merged PR must
+// remain in view until its settle chain concludes and its queue label is
+// removed. Bypasses the discovery snapshot, which caches open PRs only.
+// Requests the number field only: the sweep re-fetches full details per PR,
+// and --state all with the full field set exceeded the 256KB gh output cap
+// on live data.
+func (g *Gateway) ListLabeledPullRequests(ctx context.Context, input ListOpenPullRequestsInput) ([]PullRequestSummary, error) {
+	if len(input.Labels) == 0 && strings.TrimSpace(input.Label) == "" {
+		return nil, fmt.Errorf("label is required")
+	}
+	return g.listOpenPullRequestsWithFields(ctx, input, []string{"number"}, "all")
+}
+
 func (g *Gateway) ListReviewRequestedPullRequests(ctx context.Context, input ListReviewRequestedPullRequestsInput) ([]PullRequestSummary, error) {
 	if snapshot := discoverySnapshotFromContext(ctx); snapshot != nil {
 		return snapshot.listReviewRequestedPullRequests(ctx, input)
@@ -812,13 +826,13 @@ query($searchQuery: String!, $first: Int!) {
 }
 
 func (g *Gateway) listOpenPullRequestsRaw(ctx context.Context, input ListOpenPullRequestsInput) ([]PullRequestSummary, error) {
-	return g.listOpenPullRequestsWithFields(ctx, input, prListJSONFields)
+	return g.listOpenPullRequestsWithFields(ctx, input, prListJSONFields, "open")
 }
 
-func (g *Gateway) listOpenPullRequestsWithFields(ctx context.Context, input ListOpenPullRequestsInput, fields []string) ([]PullRequestSummary, error) {
-	rows, err := g.listOpenPullRequestRows(ctx, input, fields)
+func (g *Gateway) listOpenPullRequestsWithFields(ctx context.Context, input ListOpenPullRequestsInput, fields []string, state string) ([]PullRequestSummary, error) {
+	rows, err := g.listOpenPullRequestRows(ctx, input, fields, state)
 	if err != nil && IsInaccessibleReviewRequestReviewerError(err) {
-		rows, err = g.listOpenPullRequestRows(ctx, input, withoutJSONField(fields, "reviewRequests"))
+		rows, err = g.listOpenPullRequestRows(ctx, input, withoutJSONField(fields, "reviewRequests"), state)
 	}
 	if err != nil {
 		return nil, err
@@ -850,8 +864,8 @@ func (g *Gateway) listOpenPullRequestsWithFields(ctx context.Context, input List
 	return out, nil
 }
 
-func (g *Gateway) listOpenPullRequestRows(ctx context.Context, input ListOpenPullRequestsInput, fields []string) ([]map[string]any, error) {
-	args := []string{"pr", "list", "--repo", input.Repo, "--state", "open", "--limit", fmt.Sprintf("%d", defaultLimit(input.Limit))}
+func (g *Gateway) listOpenPullRequestRows(ctx context.Context, input ListOpenPullRequestsInput, fields []string, state string) ([]map[string]any, error) {
+	args := []string{"pr", "list", "--repo", input.Repo, "--state", state, "--limit", fmt.Sprintf("%d", defaultLimit(input.Limit))}
 	labels := prListLabels(input)
 	for _, label := range labels {
 		args = append(args, "--label", label)

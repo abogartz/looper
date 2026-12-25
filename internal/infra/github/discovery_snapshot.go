@@ -219,7 +219,7 @@ func (s *DiscoverySnapshot) filteredIssues(input ListOpenIssuesInput) []IssueSum
 
 func (g *Gateway) listOpenPullRequestsForDiscovery(ctx context.Context, input ListOpenPullRequestsInput) ([]PullRequestSummary, error) {
 	if g.discoveryCacheTTL <= 0 {
-		return g.listOpenPullRequestsWithFields(ctx, input, prDiscoveryListJSONFields)
+		return g.listOpenPullRequestsWithFields(ctx, input, prDiscoveryListJSONFields, "open")
 	}
 	key := discoveryIdentityKey(ctx, discoveryPullRequestListCacheKey(input))
 	now := g.now().UTC()
@@ -231,7 +231,7 @@ func (g *Gateway) listOpenPullRequestsForDiscovery(ctx context.Context, input Li
 	}
 	g.discoveryCacheMu.Unlock()
 
-	prs, err := g.listOpenPullRequestsWithFields(ctx, input, prDiscoveryListJSONFields)
+	prs, err := g.listOpenPullRequestsWithFields(ctx, input, prDiscoveryListJSONFields, "open")
 	if err != nil {
 		return nil, err
 	}

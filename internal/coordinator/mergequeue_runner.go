@@ -47,7 +47,7 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 	}
 	mqCfg := mergequeue.Config{Label: label, Strategy: strategy, RequiredChecks: cfg.RequiredChecks, MaxReruns: cfg.MaxReruns}
 
-	prs, err := r.github.ListOpenPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: cwd, Label: label, Limit: 50})
+	prs, err := r.github.ListLabeledPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: cwd, Label: label, Limit: 50})
 	if err != nil {
 		return err
 	}

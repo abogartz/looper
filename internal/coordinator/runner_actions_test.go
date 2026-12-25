@@ -1276,6 +1276,9 @@ func (s *stubCoordinatorGitHub) ListOpenPullRequests(context.Context, githubinfr
 	}
 	return result, nil
 }
+func (s *stubCoordinatorGitHub) ListLabeledPullRequests(ctx context.Context, input githubinfra.ListOpenPullRequestsInput) ([]githubinfra.PullRequestSummary, error) {
+	return s.ListOpenPullRequests(ctx, input)
+}
 func (s *stubCoordinatorGitHub) ViewIssue(_ context.Context, input githubinfra.ViewIssueInput) (githubinfra.IssueDetail, error) {
 	return s.details[input.IssueNumber], nil
 }

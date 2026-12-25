@@ -331,6 +331,33 @@ func TestGatewayListsSnapshotsAndReviewsThroughGH(t *testing.T) {
 	}
 }
 
+func TestGatewayListLabeledPullRequestsUsesAllStates(t *testing.T) {
+	t.Parallel()
+	runner := &fakeGHRunner{t: t}
+	runner.respond = func(options shell.Options) (shell.Result, error) {
+		args := strings.Join(options.Args, " ")
+		if !strings.HasPrefix(args, "pr list") {
+			t.Fatalf("unexpected gh args: %q", args)
+		}
+		return shell.Result{Stdout: `[{"number":829,"state":"MERGED","headRefOid":"abc123","labels":[{"name":"looper:merge"}]}]`}, nil
+	}
+	gateway := New(Options{GHPath: "gh", CWD: t.TempDir(), GHRun: runner.run})
+	prs, err := gateway.ListLabeledPullRequests(context.Background(), ListOpenPullRequestsInput{Repo: "acme/looper", Label: "looper:merge"})
+	if err != nil {
+		t.Fatalf("ListLabeledPullRequests() error = %v", err)
+	}
+	if len(prs) != 1 || prs[0].Number != 829 || prs[0].State != "MERGED" {
+		t.Fatalf("prs = %#v, want merged PR 829", prs)
+	}
+	log := strings.Join(runner.calls, "\n")
+	if !strings.Contains(log, "pr list --repo acme/looper --state all") {
+		t.Fatalf("gh log missing --state all:\n%s", log)
+	}
+	if _, err := gateway.ListLabeledPullRequests(context.Background(), ListOpenPullRequestsInput{Repo: "acme/looper"}); err == nil {
+		t.Fatal("ListLabeledPullRequests() without label: want error")
+	}
+}
+
 func TestGatewayListOpenPullRequestsFallsBackWhenReviewRequestReviewerIsInaccessible(t *testing.T) {
 	t.Parallel()
 	runner := &fakeGHRunner{t: t}
