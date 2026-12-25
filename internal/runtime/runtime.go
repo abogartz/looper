@@ -61,6 +61,9 @@ type StaleRunReconcileSummary struct {
 	QueueItemsRequeued  int64  `json:"queueItemsRequeued"`
 	QueueItemsCancelled int64  `json:"queueItemsCancelled"`
 	CleanedExecutions   int64  `json:"cleanedExecutions"`
+	// TerminalizedExecutions counts startup orphans whose recorded PID was not
+	// running: marked interrupted so durable repair can requeue the work.
+	TerminalizedExecutions int64 `json:"terminalizedExecutions,omitempty"`
 	// QuarantinedExecutions counts executions parked via quarantineRecoveryEvidence
 	// (still-running evidence + manual_intervention). Never report these as cleaned.
 	QuarantinedExecutions int64    `json:"quarantinedExecutions"`
@@ -1829,8 +1832,13 @@ func (r *Runtime) runRecoveryPipeline(ctx context.Context, repositories *storage
 
 			// Active ListActive rows cannot be confirmed-dead from durable
 			// terminal status (they would not be active). After restart there is
-			// no current-daemon handle. Quarantine observed_live and uncertain.
-			if classificationRequiresQuarantine(classification.Class) || !classificationAllowsTerminalOrRequeue(classification.Class) {
+			// no current-daemon handle. Quarantine observed_live and uncertain,
+			// except PID-absent rows: the stale-run decision interrupts and
+			// requeues those (owner decision 2026-12-25), so quarantining them
+			// would only create manual-intervention noise.
+			pidAbsent := classification.Reason == "pid_absent" ||
+				classification.Reason == "pid_not_running_not_confirmed_dead"
+			if (classificationRequiresQuarantine(classification.Class) || !classificationAllowsTerminalOrRequeue(classification.Class)) && !pidAbsent {
 				if execution.RunID != nil && strings.TrimSpace(*execution.RunID) != "" {
 					uncertainAgentRunIDs[*execution.RunID] = struct{}{}
 				}
@@ -2417,6 +2425,28 @@ func (r *Runtime) reconcileStaleRunningRunsWithMode(ctx context.Context, reposit
 		for _, execution := range decision.CleanupExecutions {
 			// #575: do not mark terminal as "cleaned" from PID evidence alone.
 			// Quarantine affected work; leave agent_executions as evidence.
+			// Exception (owner decision 2026-12-25): startup orphans whose
+			// recorded PID is not running are terminalized instead, so the
+			// durable queue repair can requeue the work without a human.
+			if decision.TerminalizeExecutions {
+				message := decision.ExecutionMessage
+				if strings.TrimSpace(message) == "" {
+					message = "orphaned at startup"
+				}
+				terminal := execution
+				terminal.Status = "interrupted"
+				terminal.EndedAt = stringPtr(nowISO)
+				if terminal.ErrorMessage == nil {
+					terminal.ErrorMessage = stringPtr(message)
+				}
+				terminal.UpdatedAt = nowISO
+				if err := repositories.AgentExecutions.Upsert(ctx, terminal); err != nil {
+					return StaleRunReconcileSummary{}, err
+				}
+				summary.TerminalizedExecutions += 1
+				summary.ExecutionIDs = append(summary.ExecutionIDs, execution.ID)
+				continue
+			}
 			message := decision.ExecutionMessage
 			if strings.TrimSpace(message) == "" {
 				message = "stale-run reconciliation: execution evidence without containment confirmation"
@@ -2440,7 +2470,7 @@ func (r *Runtime) reconcileStaleRunningRunsWithMode(ctx context.Context, reposit
 		// with the pre-quarantine loop/latestRun snapshot — that can flip
 		// paused/manual_intervention back to interrupted/queued and create an
 		// active queue item, defeating the safety floor.
-		if quarantinedAny || len(decision.CleanupExecutions) > 0 {
+		if quarantinedAny || (len(decision.CleanupExecutions) > 0 && !decision.TerminalizeExecutions) {
 			quarantinedLoopIDs[run.LoopID] = struct{}{}
 			continue
 		}
@@ -2507,13 +2537,14 @@ func defaultSyncConfiguredProjects(ctx context.Context, service *projects.Servic
 }
 
 type staleRunCandidateDecision struct {
-	Candidate         bool
-	Interrupt         bool
-	Uncertain         bool
-	Message           string
-	ExecutionMessage  string
-	CleanupExecutions []storage.AgentExecutionRecord
-	EventsWritten     int64
+	Candidate             bool
+	Interrupt             bool
+	Uncertain             bool
+	Message               string
+	ExecutionMessage      string
+	CleanupExecutions     []storage.AgentExecutionRecord
+	TerminalizeExecutions bool
+	EventsWritten         int64
 }
 
 type staleRunQueueRepairSummary struct {
@@ -2531,16 +2562,25 @@ func (r *Runtime) evaluateStaleRunCandidate(ctx context.Context, repositories *s
 	if mode == staleRunReconcileModeStartup {
 		decision.Candidate = true
 		if latestRun != nil && latestRun.ID == run.ID && len(activeExecutions) > 0 {
-			// Active execution evidence is never Authority to kill, mark terminal,
-			// or requeue as cleaned (#575/#581). Classify for events; orphan
-			// cleanup quarantines observed_live/uncertain. Leader exit / PID
-			// absence alone cannot confirm dead or interrupt for requeue.
+			// Owner decision 2026-12-25: a recorded PID that is not running
+			// after restart is enough to orphan a run. Interrupt it and let the
+			// durable stale-run repair requeue the work instead of parking it
+			// for a human. Observed-live processes and probe mismatches still
+			// fail closed (#575/#581 identity rules).
 			verification, err := r.verifyRunExecutionLiveness(ctx, repositories, activeExecutions, now, "startup_stale_run")
 			if err != nil {
 				return staleRunCandidateDecision{}, err
 			}
 			decision.EventsWritten += verification.EventsWritten
-			decision.Uncertain = true
+			if verification.Live || verification.Uncertain {
+				decision.Uncertain = true
+				return decision, nil
+			}
+			decision.CleanupExecutions = append(decision.CleanupExecutions, verification.DeadExecutions...)
+			decision.TerminalizeExecutions = true
+			decision.ExecutionMessage = "orphaned at startup: recorded PID not running"
+			decision.Interrupt = true
+			decision.Message = "Interrupted orphaned run during looperd recovery; requeued"
 			return decision, nil
 		}
 		// No active agent_execution rows: no process evidence to mis-handle.

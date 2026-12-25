@@ -410,6 +410,16 @@ export function OverviewPage({
     (i) => i.phase === "settling",
   ) ?? mergeQueueItems.find((i) => i.phase === "checking");
 
+  // Banner above "Run time by role": what the merge queue is working on now
+  // and what is next. Rendered only while the queue has at least one item.
+  const mergeBanner = useMemo(() => {
+    if (mergeQueueItems.length === 0) return null;
+    return {
+      current: mergeInFlight?.title ?? null,
+      next: mergeQueueItems.find((i) => i.phase === "queued")?.title ?? null,
+    };
+  }, [mergeQueueItems, mergeInFlight]);
+
   const onRunningMutated = useCallback(async () => {
     await activeRuns.forceRefresh();
   }, [activeRuns]);
@@ -538,6 +548,19 @@ export function OverviewPage({
           }
         />
       </div>
+
+      {mergeBanner && (
+        <div className="looper-enter grid gap-x-8 gap-y-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2.5 sm:grid-cols-2">
+          <div className="min-w-0 truncate text-[15px]">
+            <span className="text-[var(--text-muted)]">Currently merging: </span>
+            <span className="font-semibold">{mergeBanner.current ?? "—"}</span>
+          </div>
+          <div className="min-w-0 truncate text-[15px]">
+            <span className="text-[var(--text-muted)]">Next merge: </span>
+            <span className="font-semibold">{mergeBanner.next ?? "—"}</span>
+          </div>
+        </div>
+      )}
 
       <div className="grid items-start gap-3 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">

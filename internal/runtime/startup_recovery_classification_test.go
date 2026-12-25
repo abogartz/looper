@@ -11,9 +11,11 @@ import (
 	"github.com/nexu-io/looper/internal/storage"
 )
 
-// Contract: exited leader PID alone is uncertain — descendants may remain.
-// Recovery must not signal, terminalize agent_executions, requeue, or overlap.
-func TestStartupRecoveryExitedLeaderDoesNotConfirmDeadOrAct(t *testing.T) {
+// Contract: exited leader PID alone is uncertain evidence — descendants may
+// remain — but since the 2026-12-25 owner decision, startup orphans such runs:
+// interrupt the run and requeue through the durable repair, without signaling
+// raw PIDs and without confirming dead.
+func TestStartupRecoveryExitedLeaderRequeuesWithoutSignaling(t *testing.T) {
 	t.Parallel()
 
 	workingDir := t.TempDir()
@@ -91,17 +93,17 @@ func TestStartupRecoveryExitedLeaderDoesNotConfirmDeadOrAct(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID error = %v", err)
 	}
-	if execution == nil || execution.Status != "running" || execution.EndedAt != nil {
-		t.Fatalf("execution = %#v, want still-running evidence (not terminal from leader exit)", execution)
+	if execution == nil || execution.Status == "running" || execution.EndedAt == nil {
+		t.Fatalf("execution = %#v, want terminal evidence (interrupted as orphan)", execution)
 	}
 	queue, err := services.Repositories.Queue.GetByID(context.Background(), queueID)
 	if err != nil {
 		t.Fatalf("Queue.GetByID error = %v", err)
 	}
-	if queue == nil || queue.Status != "manual_intervention" {
-		t.Fatalf("queue = %#v, want manual_intervention quarantine", queue)
+	if queue == nil || queue.Status == "manual_intervention" || queue.Status == "running" {
+		t.Fatalf("queue = %#v, want requeued (not quarantined, not claimed)", queue)
 	}
-	// Running claim must not be claimable after quarantine (no overlap).
+	// Requeued work must be claimable again.
 	if err := rt.AllowClaim(); err != nil {
 		t.Fatalf("AllowClaim() = %v", err)
 	}
@@ -109,8 +111,8 @@ func TestStartupRecoveryExitedLeaderDoesNotConfirmDeadOrAct(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimNext error = %v", err)
 	}
-	if claimed != nil {
-		t.Fatalf("ClaimNext = %#v, want nil (no overlapping work)", claimed)
+	if claimed == nil {
+		t.Fatalf("ClaimNext = nil, want the requeued item claimable")
 	}
 
 	recovery := rt.RecoverySummary()
@@ -120,11 +122,11 @@ func TestStartupRecoveryExitedLeaderDoesNotConfirmDeadOrAct(t *testing.T) {
 	if recovery.OrphanAgentCleanup.UncertainCount != 1 {
 		t.Fatalf("UncertainCount = %d, want 1", recovery.OrphanAgentCleanup.UncertainCount)
 	}
-	if recovery.OrphanAgentCleanup.CleanedCount != 0 || recovery.OrphanAgentCleanup.QuarantinedCount != 1 {
-		t.Fatalf("OrphanAgentCleanup = %#v, want quarantined without cleaned", recovery.OrphanAgentCleanup)
+	if recovery.OrphanAgentCleanup.QuarantinedCount != 0 {
+		t.Fatalf("QuarantinedCount = %d, want 0 (pid-absent runs requeue, not quarantine)", recovery.OrphanAgentCleanup.QuarantinedCount)
 	}
-	if recovery.LoopsRequeued != 0 {
-		t.Fatalf("LoopsRequeued = %d, want 0", recovery.LoopsRequeued)
+	if recovery.LoopsRequeued != 1 {
+		t.Fatalf("LoopsRequeued = %d, want 1", recovery.LoopsRequeued)
 	}
 
 	events, err := services.Repositories.Events.ListByEntity(context.Background(), "agent_execution", "agent_leader_exit")
@@ -137,8 +139,8 @@ func TestStartupRecoveryExitedLeaderDoesNotConfirmDeadOrAct(t *testing.T) {
 	if !containsEventType(events, "looperd.recovery.containment_classified") {
 		t.Fatalf("events = %#v, want containment_classified", events)
 	}
-	if !containsEventType(events, "looperd.recovery.execution_quarantined") {
-		t.Fatalf("events = %#v, want execution_quarantined", events)
+	if containsEventType(events, "looperd.recovery.execution_quarantined") {
+		t.Fatalf("events = %#v, want no execution_quarantined for pid-absent runs", events)
 	}
 }
 
