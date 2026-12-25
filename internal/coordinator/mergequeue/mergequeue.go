@@ -119,7 +119,13 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 	if !snap.HasLabel {
 		return Decision{Action: ActionNone, Reason: "label removed"}
 	}
-	if prior != nil && prior.Reason != "" {
+	// A settled marker with a reason is terminal — except PhaseDropped: the
+	// drop removes the label, so a dropped marker with the label back means
+	// the PR was re-labeled to retry (the drop comment promises exactly
+	// this). Restart it with a fresh rerun budget instead of ActionNone,
+	// which would also starve every later queued PR (the sweep advances one
+	// target per pass and #821's dead marker blocked the whole queue).
+	if prior != nil && prior.Reason != "" && prior.Phase != PhaseDropped {
 		return Decision{Action: ActionNone, Reason: prior.Reason, NextMarker: *prior}
 	}
 	if snap.State == "MERGED" {

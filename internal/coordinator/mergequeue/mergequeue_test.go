@@ -43,6 +43,10 @@ func TestClassify(t *testing.T) {
 		{"red reruns within budget", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "completed", Conclusion: "failure"}}}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a"}, ActionRerun, PhaseChecking},
 		{"red drops at budget", PRSnapshot{Number: 1, State: "OPEN", HeadSHA: "a", HasLabel: true, CheckRuns: []CheckRun{{Name: "lint", Status: "completed", Conclusion: "failure"}}}, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a", Reruns: 2}, ActionDrop, PhaseDropped},
 		{"settling waits", openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseSettling, HeadSHA: "a", SettlingAt: now.Format(time.RFC3339)}, ActionWaitSettle, PhaseSettling},
+		// Drop removes the label; the label coming back means "retry", so a
+		// dropped marker with a reason must restart, not ActionNone forever
+		// (the #821 dead marker starved the whole queue).
+		{"relabel after drop restarts", openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseDropped, HeadSHA: "a", Reruns: 2, Reason: "checks red after reruns"}, ActionUpdateBranch, PhaseChecking},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -54,6 +58,21 @@ func TestClassify(t *testing.T) {
 				t.Fatalf("phase = %q, want %q", dec.NextMarker.Phase, tc.phase)
 			}
 		})
+	}
+}
+
+func TestClassifyRelabelResetsRerunBudget(t *testing.T) {
+	t.Parallel()
+	cfg := Config{MaxReruns: 2, RequiredChecks: []string{"lint", "test"}}
+	dec := Classify(openSnapshot("a"), &Marker{PRNumber: 1, Phase: PhaseDropped, HeadSHA: "a", Reruns: 2, Reason: "checks red after reruns"}, cfg, now)
+	if dec.Action != ActionUpdateBranch {
+		t.Fatalf("action = %q, want %q", dec.Action, ActionUpdateBranch)
+	}
+	if dec.NextMarker.Reruns != 0 {
+		t.Fatalf("restarted marker keeps reruns = %d, want 0 (fresh budget)", dec.NextMarker.Reruns)
+	}
+	if dec.NextMarker.Reason != "" {
+		t.Fatalf("restarted marker keeps reason %q, want empty", dec.NextMarker.Reason)
 	}
 }
 
