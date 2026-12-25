@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nexu-io/looper/internal/agent"
@@ -179,6 +180,18 @@ type Handler struct {
 	// before the requeue transaction so tests can inject a TX-time conflict
 	// after the sticky stop gate was already cleared.
 	retryAfterClearStopGateHook func(loopID string)
+	// Merge-queue dashboard reads GitHub directly (label + marker comments
+	// are the authority); results are cached for mergeQueueCacheTTL so
+	// dashboard polling does not hammer gh. The cache lives behind a
+	// pointer because ServeHTTP copies the Handler per request.
+	mergeQueueCache  *mergeQueueCacheState
+	mergeQueueGitHub mergeQueueGitHubGateway
+}
+
+type mergeQueueCacheState struct {
+	mu   sync.Mutex
+	resp *mergeQueueResponse
+	at   time.Time
 }
 
 // effectiveConfig returns the live config when ConfigSnapshot is wired, else
@@ -250,6 +263,7 @@ func NewHandler(context Context) *Handler {
 		webhookForwarder: forwarder,
 		bootstrap:        bootstrap,
 		modelCatalog:     modelCatalog,
+		mergeQueueCache:  &mergeQueueCacheState{},
 	}
 }
 
@@ -528,6 +542,33 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		h.writeSuccess(w, requestID, payload)
+		return
+	case apiBasePath + "/dashboard/timeseries":
+		payload, err := h.buildDashboardTimeseriesResponse(r)
+		if err != nil {
+			var typed apiError
+			if !asAPIError(err, &typed) {
+				typed = internalServerError(err)
+			}
+			h.writeError(w, requestID, typed)
+			return
+		}
+		h.writeSuccess(w, requestID, payload)
+		return
+	case apiBasePath + "/dashboard/merge-queue":
+		if !assertMethod(r.Method, http.MethodGet, path, w, requestID, h.writeError) {
+			return
+		}
+		payload, err := h.buildMergeQueueResponse(r.Context())
+		if err != nil {
+			var typed apiError
+			if !asAPIError(err, &typed) {
+				typed = internalServerError(err)
+			}
+			h.writeError(w, requestID, typed)
+			return
+		}
 		h.writeSuccess(w, requestID, payload)
 		return
 	case apiBasePath + "/reviewer/repair":

@@ -7,30 +7,46 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { Inbox, LayoutDashboard, RefreshCw } from "lucide-react";
+import {
+  Activity,
+  GitMerge,
+  Inbox,
+  LayoutDashboard,
+  ListOrdered,
+  RefreshCw,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { AttemptsCell } from "@/components/AttemptsCell";
-import { DataTable, type Column } from "@/components/DataTable";
 import { LoopActionBar } from "@/components/LoopActionBar";
 import { LoopTypeBadge } from "@/components/LoopTypeBadge";
+import { MergeQueuePanel } from "@/components/MergeQueuePanel";
 import { PanelError } from "@/components/PanelError";
 import { PullRequestLink } from "@/components/PullRequestLink";
 import { StatusChip } from "@/components/StatusChip";
+import { TimeseriesChart } from "@/components/TimeseriesChart";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
+  fetchDashboardTimeseries,
+  fetchMergeQueue,
   fetchStatus,
   type ActiveRun,
   type LoopRoleCounts,
+  type MergeQueueData,
   type Project,
   type StatusData,
+  type TimeseriesData,
+  type TimeseriesWindow,
 } from "@/lib/api";
 import { useDashboardData } from "@/lib/DashboardDataContext";
 import {
   formatAge,
-  formatAttempts,
   pullRequestUrl,
+  statusColor,
   truncateReason,
 } from "@/lib/format";
+import { usePolling } from "@/lib/usePolling";
 import { useProjectFilter } from "@/lib/ProjectFilterContext";
 
 const STATUS_SLOW_MS = 45_000;
@@ -122,12 +138,94 @@ function ActiveTargetCell({
   return <PullRequestLink href={href}>{label}</PullRequestLink>;
 }
 
-function activeAgentLabel(run: ActiveRun): string {
-  const agent = run.agent;
-  if (!agent) return "—";
-  const pid = agent.pid != null ? `pid ${agent.pid}` : "no pid";
-  const vendor = agent.vendor || "agent";
-  return `${vendor} · ${pid}`;
+/** Seat/step doing the work: seat (triager/architect/fixer) → flow step → run step → type. */
+function runStepLabel(run: ActiveRun): string {
+  return (
+    run.seat?.trim() ||
+    run.flowStep?.trim() ||
+    run.currentStep?.trim() ||
+    run.type ||
+    "—"
+  );
+}
+
+/**
+ * Liveness from the agent heartbeat. A run with a heartbeat in the last
+ * 90s reads healthy; older (or missing) reads as a warning, never green.
+ */
+function runHealth(run: ActiveRun): { label: string; color: string } {
+  const heartbeat = run.agent?.lastHeartbeatAt;
+  if (!heartbeat) {
+    return { label: "no agent heartbeat", color: "var(--warn)" };
+  }
+  const ageMs = Date.now() - Date.parse(heartbeat);
+  if (Number.isNaN(ageMs)) {
+    return { label: "heartbeat unknown", color: "var(--warn)" };
+  }
+  if (ageMs <= 90_000) {
+    return { label: "healthy", color: "var(--ok)" };
+  }
+  return {
+    label: `stale heartbeat ${formatAge(heartbeat)}`,
+    color: "var(--warn)",
+  };
+}
+
+function scrollToPanel(id: string) {
+  document
+    .getElementById(id)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function SummaryCard({
+  icon: Icon,
+  tint,
+  label,
+  value,
+  detail,
+  onClick,
+}: {
+  icon: LucideIcon;
+  tint: string;
+  label: string;
+  value: ReactNode;
+  detail: ReactNode;
+  onClick?: () => void;
+}) {
+  const className =
+    "flex items-start gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3.5" +
+    (onClick ? " w-full text-left transition-colors hover:border-[var(--accent)]" : "");
+  const body = (
+    <>
+      <span
+        className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg"
+        style={{ color: tint, background: "var(--bg-muted)" }}
+        aria-hidden
+      >
+        <Icon size={17} />
+      </span>
+      <div className="min-w-0">
+        <p className="m-0 text-[12px] text-[var(--text-muted)]">{label}</p>
+        <p className="m-0 truncate text-[24px] font-semibold leading-tight tracking-tight">
+          {value}
+        </p>
+        <p
+          className="m-0 truncate text-[11px] text-[var(--text-muted)]"
+          title={typeof detail === "string" ? detail : undefined}
+        >
+          {detail}
+        </p>
+      </div>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button type="button" className={className} onClick={onClick}>
+        {body}
+      </button>
+    );
+  }
+  return <div className={className}>{body}</div>;
 }
 
 export function OverviewPage({
@@ -153,7 +251,6 @@ export function OverviewPage({
 
   const [status, setStatus] = useState<StatusData | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [statusLoading, setStatusLoading] = useState(true);
   const statusAbort = useRef<AbortController | null>(null);
   const statusInFlight = useRef(false);
 
@@ -169,7 +266,6 @@ export function OverviewPage({
     statusAbort.current?.abort();
     const controller = new AbortController();
     statusAbort.current = controller;
-    setStatusLoading(true);
     try {
       const next = await fetchStatus(controller.signal);
       if (controller.signal.aborted) return;
@@ -198,9 +294,6 @@ export function OverviewPage({
     } finally {
       if (statusAbort.current === controller) {
         statusInFlight.current = false;
-      }
-      if (!controller.signal.aborted) {
-        setStatusLoading(false);
       }
     }
   }, [onHealthChange, sharedHealthy]);
@@ -233,149 +326,106 @@ export function OverviewPage({
     onHealthChange?.(sharedHealthy, status?.service?.version);
   }, [sharedHealthy, onHealthChange, status?.service?.version]);
 
+  // Default to 24h: at 1h the chart usually shows reviewer only, since
+  // triager/architect/fixer runs are sporadic compared to the review lane.
+  const [timeseriesWindow, setTimeseriesWindow] =
+    useState<TimeseriesWindow>("24h");
+  const timeseriesFetcher = useCallback(
+    (signal: AbortSignal) =>
+      fetchDashboardTimeseries(timeseriesWindow, {
+        projectId: projectId || null,
+        signal,
+      }),
+    [timeseriesWindow, projectId],
+  );
+  const timeseries = usePolling<TimeseriesData>({
+    intervalMs: 30_000,
+    fetcher: timeseriesFetcher,
+    key: `${timeseriesWindow}:${projectId}`,
+  });
+
+  // The daemon caches GitHub reads for 60s; polling at the same cadence
+  // keeps the panel fresh without extra gh calls.
+  const mergeQueueFetcher = useCallback(
+    (signal: AbortSignal) => fetchMergeQueue({ signal }),
+    [],
+  );
+  const mergeQueue = usePolling<MergeQueueData>({
+    intervalMs: 60_000,
+    fetcher: mergeQueueFetcher,
+  });
+
   const runningRows = useMemo(() => {
     const items = activeRuns.data?.items ?? [];
     if (!projectId) return items;
     return items.filter((r) => r.projectId === projectId);
   }, [activeRuns.data, projectId]);
 
+  const runningNowRows = useMemo(() => {
+    const running = runningRows.filter(
+      (r) => r.status === "running" || r.loopStatus === "running",
+    );
+    return [...running].sort((a, b) => {
+      const at = a.startedAt ? Date.parse(a.startedAt) : Number.POSITIVE_INFINITY;
+      const bt = b.startedAt ? Date.parse(b.startedAt) : Number.POSITIVE_INFINITY;
+      return at - bt;
+    });
+  }, [runningRows]);
+  const primaryRun = runningNowRows[0] ?? null;
+
+  const manualRows = useMemo(
+    () =>
+      (activeRuns.data?.items ?? []).filter(
+        (r) => r.displayStatus === "manual_intervention",
+      ),
+    [activeRuns.data],
+  );
+
+  // Loops parked for a human, filtered by the selected project. This is
+  // the actionable count for the summary card — not parked queue items,
+  // which can outnumber loops and double-count the same problem.
+  const attentionRows = useMemo(
+    () =>
+      manualRows.filter((r) => !projectId || r.projectId === projectId),
+    [manualRows, projectId],
+  );
+
+  // Compact active-loops order: running first (oldest first), then
+  // manual-intervention, queued/backing-off, paused, everything else.
+  const activeSortedRows = useMemo(() => {
+    const rank = (run: ActiveRun): number => {
+      if (run.status === "running" || run.loopStatus === "running") return 0;
+      if (run.displayStatus === "manual_intervention") return 1;
+      if (
+        run.status === "queued" ||
+        run.loopStatus === "queued" ||
+        run.displayStatus === "backing_off"
+      )
+        return 2;
+      if (run.loopStatus === "paused") return 3;
+      return 4;
+    };
+    const startedMs = (run: ActiveRun) =>
+      run.startedAt ? Date.parse(run.startedAt) : Number.POSITIVE_INFINITY;
+    return [...runningRows].sort((a, b) => {
+      const byRank = rank(a) - rank(b);
+      if (byRank !== 0) return byRank;
+      return startedMs(a) - startedMs(b);
+    });
+  }, [runningRows]);
+
+  const mergeQueueItems = useMemo(() => {
+    const items = mergeQueue.data?.items ?? [];
+    if (!projectId) return items;
+    return items.filter((i) => i.projectId === projectId);
+  }, [mergeQueue.data, projectId]);
+  const mergeInFlight = mergeQueueItems.find(
+    (i) => i.phase === "settling",
+  ) ?? mergeQueueItems.find((i) => i.phase === "checking");
+
   const onRunningMutated = useCallback(async () => {
     await activeRuns.forceRefresh();
   }, [activeRuns]);
-
-  const onRunningRowClick = useCallback(
-    (run: ActiveRun) => {
-      navigate(`/loops/${run.seq}`);
-    },
-    [navigate],
-  );
-
-  const runningColumns: Column<ActiveRun>[] = useMemo(
-    () => [
-      {
-        key: "seq",
-        header: "Seq",
-        width: "4.5rem",
-        cell: (r) => (
-          <span className="mono text-[var(--accent)]">{r.seq}</span>
-        ),
-      },
-      {
-        key: "type",
-        header: "Type",
-        width: "6.5rem",
-        cell: (r) => <LoopTypeBadge type={r.type} size="sm" />,
-      },
-      {
-        key: "projectId",
-        header: "Project",
-        width: "8rem",
-        cell: (r) => (
-          <span
-            className="mono block min-w-0 truncate text-[var(--text-muted)]"
-            title={r.projectId}
-          >
-            {r.projectId}
-          </span>
-        ),
-      },
-      {
-        key: "status",
-        header: "Status",
-        width: "7.5rem",
-        cell: (r) => (
-          <StatusChip status={r.displayStatus || r.loopStatus || r.status} />
-        ),
-      },
-      {
-        key: "step",
-        header: "Step",
-        width: "8rem",
-        cell: (r) => (
-          <span
-            className="mono block min-w-0 truncate text-[var(--text-muted)]"
-            title={r.currentStep ?? undefined}
-          >
-            {r.currentStep ?? "—"}
-          </span>
-        ),
-      },
-      {
-        key: "target",
-        header: "Target",
-        width: "14rem",
-        cell: (r) => (
-          <ActiveTargetCell run={r} project={projectsById.get(r.projectId)} />
-        ),
-      },
-      {
-        key: "agent",
-        header: "Agent / PID",
-        width: "9rem",
-        cell: (r) => (
-          <span
-            className="mono block min-w-0 truncate text-[var(--text-muted)]"
-            title={activeAgentLabel(r)}
-          >
-            {activeAgentLabel(r)}
-          </span>
-        ),
-      },
-      {
-        key: "attempts",
-        header: "Attempts",
-        width: "5rem",
-        cell: (r) => (
-          <span title={formatAttempts(r.attempts, r.maxAttempts) ?? "—"}>
-            <AttemptsCell attempts={r.attempts} maxAttempts={r.maxAttempts} />
-          </span>
-        ),
-      },
-      {
-        key: "reason",
-        header: "Reason",
-        width: "12rem",
-        cell: (r) => {
-          const full = r.lastFailureReason?.trim() || null;
-          const display = full ? truncateReason(full, 48) ?? "—" : "—";
-          return (
-            <span
-              className="mono block min-w-0 truncate text-[var(--text-muted)]"
-              title={full ?? undefined}
-            >
-              {display}
-            </span>
-          );
-        },
-      },
-      {
-        key: "age",
-        header: "Age",
-        width: "5.5rem",
-        cell: (r) => (
-          <span className="mono block min-w-0 truncate text-[var(--text-muted)]">
-            {r.startedAt ? formatAge(r.startedAt) : "—"}
-          </span>
-        ),
-      },
-      {
-        key: "actions",
-        header: "Actions",
-        width: "11rem",
-        stopRowClick: true,
-        cell: (r) => (
-          <LoopActionBar
-            selector={String(r.seq)}
-            status={r.loopStatus || r.status}
-            hasActiveRun
-            onMutated={onRunningMutated}
-            mode="compact"
-          />
-        ),
-      },
-    ],
-    [onRunningMutated, projectsById],
-  );
 
   if (health.loading && !health.data && !health.error) {
     return (
@@ -411,12 +461,6 @@ export function OverviewPage({
           : sharedHealthy === false
             ? false
             : undefined;
-  const schedulerHealthy =
-    status?.scheduler?.healthy === true
-      ? true
-      : status?.scheduler?.healthy === false
-        ? false
-        : undefined;
   const storageHealthy = (() => {
     if (healthData?.storage?.ok === false || status?.storage?.healthy === false) {
       return false;
@@ -444,11 +488,287 @@ export function OverviewPage({
           onClick={() => {
             health.refresh();
             void loadStatus();
+            timeseries.refresh();
+            void mergeQueue.forceRefresh();
           }}
         >
           <RefreshCw size={13} className="shrink-0" aria-hidden />
           Refresh
         </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard
+          icon={Activity}
+          tint="var(--ok)"
+          label="Running now"
+          onClick={() => scrollToPanel("panel-active-loops")}
+          value={activeRuns.data ? runningNowRows.length : "—"}
+          detail={
+            primaryRun
+              ? `${projectsById.get(primaryRun.projectId)?.name ?? primaryRun.projectId} · ${runStepLabel(primaryRun)} · ${primaryRun.startedAt ? formatAge(primaryRun.startedAt) : "—"}`
+              : "Nothing in flight"
+          }
+        />
+        <SummaryCard
+          icon={ListOrdered}
+          tint="var(--accent)"
+          label="Queued"
+          onClick={() => scrollToPanel("panel-active-loops")}
+          value={status?.scheduler?.queuedItems ?? "—"}
+          detail={`${loopTotals.waiting} waiting loops${
+            status?.scheduler?.runningItems != null
+              ? ` · ${status.scheduler.runningItems} running items`
+              : ""
+          }`}
+        />
+        <SummaryCard
+          icon={TriangleAlert}
+          tint={attentionRows.length > 0 ? "var(--danger)" : "var(--ok)"}
+          label="Needs attention"
+          onClick={() => scrollToPanel("panel-attention")}
+          value={activeRuns.data ? attentionRows.length : "—"}
+          detail={
+            attentionRows.length > 0
+              ? "manual intervention — click for reasons"
+              : "nothing parked for a human"
+          }
+        />
+        <SummaryCard
+          icon={GitMerge}
+          tint="var(--accent)"
+          label="Merge queue"
+          onClick={() => scrollToPanel("panel-merge-queue")}
+          value={mergeQueue.data ? mergeQueueItems.length : "—"}
+          detail={
+            !mergeQueue.data
+              ? "loading…"
+              : !mergeQueue.data.enabled
+                ? "not enabled"
+                : mergeInFlight
+                  ? `#${mergeInFlight.prNumber} ${mergeInFlight.phase}`
+                  : "nothing in flight"
+          }
+        />
+      </div>
+
+      <div className="grid items-start gap-3 xl:grid-cols-3">
+        <div className="min-w-0 xl:col-span-2">
+          <Card title="Run time by role">
+            <TimeseriesChart
+              data={timeseries.data}
+              error={timeseries.error}
+              loading={timeseries.loading}
+              window={timeseriesWindow}
+              onWindowChange={setTimeseriesWindow}
+              onRetry={timeseries.refresh}
+            />
+          </Card>
+        </div>
+        <div id="panel-merge-queue" className="min-w-0 scroll-mt-16">
+          <Card title="Merge queue">
+            <MergeQueuePanel
+              compact
+              data={mergeQueue.data}
+              error={mergeQueue.error}
+              loading={mergeQueue.loading}
+              projectId={projectId}
+              projectsById={projectsById}
+              onRefresh={() => void mergeQueue.forceRefresh()}
+            />
+          </Card>
+        </div>
+      </div>
+
+      <div className="grid items-start gap-3 xl:grid-cols-3">
+        <div id="panel-active-loops" className="min-w-0 scroll-mt-16 xl:col-span-2">
+          <Card
+            title={
+              projectId ? `Active loops · project ${projectId}` : "Active loops"
+            }
+            actions={
+              <span className="mono text-[11px] text-[var(--text-muted)]">
+                {activeSortedRows.length} total · {runningNowRows.length} running
+              </span>
+            }
+          >
+            {activeRuns.error && !activeRuns.data ? (
+              <PanelError message={activeRuns.error} onRetry={activeRuns.refresh} />
+            ) : activeSortedRows.length === 0 ? (
+              <p className="m-0 inline-flex items-center gap-1.5 py-1 text-[12px] text-[var(--text-muted)]">
+                <Inbox size={14} aria-hidden />
+                {projectId ? "No active loops for this project" : "No active loops"}
+              </p>
+            ) : (
+              <ul className="m-0 flex max-h-[420px] list-none flex-col gap-1.5 overflow-y-auto p-0 pr-1">
+                {activeSortedRows.map((run) => {
+                  const project = projectsById.get(run.projectId);
+                  const isRunning =
+                    run.status === "running" || run.loopStatus === "running";
+                  const healthNow = isRunning ? runHealth(run) : null;
+                  return (
+                    <li key={run.loopId}>
+                      <div
+                        className="flex cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 rounded border border-[var(--border)] bg-[var(--bg-muted)] px-2.5 py-1.5 hover:border-[var(--accent)]"
+                        onClick={() => navigate(`/loops/${run.seq}`)}
+                        title={`Open loop ${run.seq}`}
+                      >
+                        <span
+                          className="inline-block h-2 w-2 shrink-0 rounded-full"
+                          style={{
+                            background: statusColor(
+                              run.displayStatus || run.status,
+                            ),
+                          }}
+                          aria-hidden
+                        />
+                        <span className="mono text-[12px] text-[var(--accent)]">
+                          {run.seq}
+                        </span>
+                        <LoopTypeBadge type={run.type} size="sm" />
+                        <span className="text-[12px] font-medium">
+                          {runStepLabel(run)}
+                        </span>
+                        <span
+                          className="min-w-0 truncate text-[11px] text-[var(--text-muted)]"
+                          title={run.projectId}
+                        >
+                          {project?.name ?? run.projectId}
+                        </span>
+                        <span onClick={(e) => e.stopPropagation()}>
+                          <ActiveTargetCell run={run} project={project} />
+                        </span>
+                        <StatusChip
+                          status={run.displayStatus || run.loopStatus || run.status}
+                        />
+                        {run.startedAt ? (
+                          <span
+                            className="mono text-[11px] text-[var(--text-muted)]"
+                            title={`started ${run.startedAt}`}
+                          >
+                            {formatAge(run.startedAt)}
+                          </span>
+                        ) : null}
+                        {healthNow ? (
+                          <span
+                            className="mono text-[11px]"
+                            style={{ color: healthNow.color }}
+                            title={
+                              run.agent?.lastHeartbeatAt
+                                ? `last heartbeat ${run.agent.lastHeartbeatAt}`
+                                : undefined
+                            }
+                          >
+                            {healthNow.label}
+                          </span>
+                        ) : null}
+                        <AttemptsCell
+                          attempts={run.attempts}
+                          maxAttempts={run.maxAttempts}
+                        />
+                        <span
+                          className="ml-auto"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <LoopActionBar
+                            selector={String(run.seq)}
+                            status={run.loopStatus || run.status}
+                            hasActiveRun={isRunning}
+                            onMutated={onRunningMutated}
+                            mode="compact"
+                          />
+                        </span>
+                        {run.lastFailureReason?.trim() ? (
+                          <span
+                            className="w-full truncate text-[11px]"
+                            style={{ color: "var(--warn)" }}
+                            title={run.lastFailureReason}
+                          >
+                            {truncateReason(run.lastFailureReason, 120)}
+                          </span>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <div id="panel-attention" className="min-w-0 scroll-mt-16">
+          <Card
+            title="Needs attention"
+            actions={
+              <span
+                className="mono text-[11px] font-medium"
+                style={{
+                  color: attentionRows.length > 0 ? "var(--danger)" : "var(--ok)",
+                }}
+              >
+                {activeRuns.data ? attentionRows.length : "—"}
+              </span>
+            }
+          >
+            {!activeRuns.data ? (
+              <p className="m-0 text-[12px] text-[var(--text-muted)]">Loading…</p>
+            ) : attentionRows.length === 0 ? (
+              <p className="m-0 text-[12px] text-[var(--text-muted)]">
+                Nothing is parked for manual intervention.
+              </p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                {attentionRows.map((run) => {
+                  const project = projectsById.get(run.projectId);
+                  return (
+                    <li key={run.loopId}>
+                      <div
+                        className="cursor-pointer rounded border border-[var(--border)] bg-[var(--bg-muted)] px-2.5 py-1.5 hover:border-[var(--danger)]"
+                        onClick={() => navigate(`/loops/${run.seq}`)}
+                        title={`Open loop ${run.seq}`}
+                      >
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="mono text-[12px] text-[var(--accent)]">
+                            {run.seq}
+                          </span>
+                          <LoopTypeBadge type={run.type} size="sm" />
+                          <span className="text-[12px] font-medium">
+                            {runStepLabel(run)}
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {project?.name ?? run.projectId}
+                          </span>
+                          <span onClick={(e) => e.stopPropagation()}>
+                            <ActiveTargetCell run={run} project={project} />
+                          </span>
+                        </div>
+                        {run.lastFailureReason?.trim() ? (
+                          <p
+                            className="m-0 mt-1 text-[11px] leading-snug"
+                            style={{ color: "var(--danger)" }}
+                            title={run.lastFailureReason}
+                          >
+                            {truncateReason(run.lastFailureReason, 160)}
+                          </p>
+                        ) : (
+                          <p className="m-0 mt-1 text-[11px] text-[var(--text-muted)]">
+                            manual intervention (no reason recorded)
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {status?.scheduler?.failedItems != null ? (
+              <p className="m-0 mt-2 text-[11px] text-[var(--text-muted)]">
+                {status.scheduler.failedItems} queue item(s) parked in
+                manual_intervention across the loops above.
+              </p>
+            ) : null}
+          </Card>
+        </div>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
@@ -478,63 +798,6 @@ export function OverviewPage({
             />
             <Kv label="Agent" value={status?.agent?.vendor ?? "—"} />
           </dl>
-        </Card>
-
-        <Card title="Scheduler">
-          {statusError && !status ? (
-            <div className="flex flex-col gap-2">
-              <p className="m-0 text-[12px] text-[var(--danger)]">
-                Failed to load status: {statusError}
-              </p>
-              <Button variant="ghost" size="sm" onClick={() => void loadStatus()}>
-                Retry
-              </Button>
-            </div>
-          ) : statusLoading && !status ? (
-            <p className="m-0 text-[12px] text-[var(--text-muted)]">
-              Loading status…
-            </p>
-          ) : (
-            <dl className="m-0">
-              {statusError ? (
-                <div className="mb-2">
-                  <p className="m-0 text-[12px] text-[var(--danger)]">
-                    Status refresh failed: {statusError}
-                  </p>
-                </div>
-              ) : null}
-              <Kv
-                label="Healthy"
-                value={
-                  schedulerHealthy === undefined ? (
-                    "—"
-                  ) : (
-                    <span
-                      style={{
-                        color: schedulerHealthy ? "var(--ok)" : "var(--danger)",
-                      }}
-                    >
-                      {schedulerHealthy ? "yes" : "no"}
-                    </span>
-                  )
-                }
-              />
-              <Kv
-                label="Active runs"
-                value={status?.scheduler?.activeRuns ?? "—"}
-              />
-              <Kv label="Queued" value={status?.scheduler?.queuedItems ?? "—"} />
-              <Kv
-                label="Running"
-                value={status?.scheduler?.runningItems ?? "—"}
-              />
-              <Kv label="Failed" value={status?.scheduler?.failedItems ?? "—"} />
-              <Kv
-                label="Total runs"
-                value={status?.scheduler?.totalRuns ?? "—"}
-              />
-            </dl>
-          )}
         </Card>
 
         <Card title="Loops">
@@ -583,49 +846,6 @@ export function OverviewPage({
         </Card>
       </div>
 
-      <Card
-        title={
-          projectId
-            ? `Running loops · project ${projectId}`
-            : "Running loops"
-        }
-      >
-        {activeRuns.error && !activeRuns.data ? (
-          <PanelError
-            message={activeRuns.error}
-            onRetry={activeRuns.refresh}
-          />
-        ) : activeRuns.loading && !activeRuns.data ? (
-          <p className="m-0 text-[12px] text-[var(--text-muted)]">
-            Loading running loops…
-          </p>
-        ) : (
-          <>
-            {activeRuns.error ? (
-              <div className="mb-2">
-                <PanelError
-                  message={activeRuns.error}
-                  onRetry={activeRuns.refresh}
-                />
-              </div>
-            ) : null}
-            <DataTable
-              columns={runningColumns}
-              rows={runningRows}
-              rowKey={(r) => r.loopId || String(r.seq)}
-              empty={
-                <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-                  <Inbox size={14} className="shrink-0" aria-hidden />
-                  {projectId
-                    ? "No running loops for this project"
-                    : "No running loops"}
-                </span>
-              }
-              onRowClick={onRunningRowClick}
-            />
-          </>
-        )}
-      </Card>
     </div>
   );
 }

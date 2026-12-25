@@ -204,7 +204,12 @@ export type ActiveRun = {
   lastFailureReason?: string | null;
   resumePolicy?: string | null;
   currentStep?: string | null;
+  /** Seat doing the work (triager/architect/fixer/reviewer) when recorded on the loop. */
+  seat?: string | null;
+  /** Flow step name when recorded on the loop (triage/spec/review/fix/...). */
+  flowStep?: string | null;
   startedAt?: string | null;
+  availableAt?: string | null;
   endedAt?: string | null;
   target: ActiveRunTarget;
   agent?: ActiveRunAgent | null;
@@ -214,6 +219,98 @@ export type ActiveRun = {
 export type ActiveRunsList = {
   items: ActiveRun[];
 };
+
+/** Busy-minutes timeseries by role/seat. `busyMinutes` is run time overlapping each bucket. */
+export type TimeseriesWindow = "30m" | "1h" | "6h" | "24h";
+
+export type TimeseriesPoint = {
+  ts: string;
+  busyMinutes: number;
+  runs: number;
+};
+
+export type TimeseriesSeries = {
+  key: string;
+  label: string;
+  role: string;
+  totalMinutes: number;
+  points: TimeseriesPoint[];
+};
+
+export type TimeseriesData = {
+  window: string;
+  from: string;
+  to: string;
+  bucketSeconds: number;
+  series: TimeseriesSeries[];
+};
+
+export function fetchDashboardTimeseries(
+  window: TimeseriesWindow,
+  opts?: { projectId?: string | null; signal?: AbortSignal },
+): Promise<TimeseriesData> {
+  const params = new URLSearchParams({ window });
+  if (opts?.projectId) params.set("projectId", opts.projectId);
+  return apiFetch<TimeseriesData>(`/api/v1/dashboard/timeseries?${params.toString()}`, {
+    signal: opts?.signal,
+  });
+}
+
+/** Read-only projection of the GitHub merge queue (label + marker comments). */
+export type MergeQueueRequiredCheck = {
+  name: string;
+  state: string; // success | failure | pending | missing
+};
+
+export type MergeQueueItem = {
+  projectId: string;
+  repo: string;
+  prNumber: number;
+  url?: string;
+  title: string;
+  state: string;
+  /** queued | checking | settling | halted | dropped | done */
+  phase: string;
+  halted?: boolean;
+  reason?: string;
+  draft?: boolean;
+  reviewDecision?: string;
+  hasConflicts?: boolean;
+  checksState: string; // green | red | pending | unknown
+  checksTotal: number;
+  checksPassed: number;
+  checksFailed: number;
+  checksPending: number;
+  requiredChecks?: MergeQueueRequiredCheck[];
+  reruns: number;
+  headSha?: string;
+  mergedSha?: string;
+  settlingAt?: string;
+  updatedAt?: string;
+};
+
+export type MergeQueueProjectError = {
+  projectId: string;
+  prNumber?: number;
+  message: string;
+};
+
+export type MergeQueueData = {
+  enabled: boolean;
+  fetchedAt: string;
+  cacheTtlSeconds: number;
+  stale?: boolean;
+  items: MergeQueueItem[];
+  errors: MergeQueueProjectError[];
+};
+
+export function fetchMergeQueue(
+  opts?: { signal?: AbortSignal },
+): Promise<MergeQueueData> {
+  return apiFetch<MergeQueueData>("/api/v1/dashboard/merge-queue", {
+    signal: opts?.signal,
+  });
+}
 
 export type Loop = {
   id: string;

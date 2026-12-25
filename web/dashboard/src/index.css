@@ -27,17 +27,22 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #09090b;
-  --bg-elevated: #18181b;
-  --bg-muted: #27272a;
-  --border: #3f3f46;
-  --text: #fafafa;
-  --text-muted: #a1a1aa;
-  --accent: #3b82f6;
-  --accent-fg: #f8fafc;
-  --danger: #f87171;
-  --ok: #4ade80;
+  /* EVO-monitor-inspired navy palette (dark theme only; light is unchanged). */
+  --bg: #0b1020;
+  --bg-elevated: #121b2f;
+  --bg-muted: #17243c;
+  --border: #263453;
+  --text: #edf1fb;
+  --text-muted: #8e9bb7;
+  --accent: #9b8cff;
+  --accent-fg: #101327;
+  --danger: #fda4af;
+  --ok: #86efac;
   --warn: #facc15;
+}
+
+:root[data-theme="dark"] body {
+  background: radial-gradient(ellipse at 50% -20%, #18244a 0, transparent 52%), var(--bg);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -45,17 +50,21 @@
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
 
-    --bg: #09090b;
-    --bg-elevated: #18181b;
-    --bg-muted: #27272a;
-    --border: #3f3f46;
-    --text: #fafafa;
-    --text-muted: #a1a1aa;
-    --accent: #3b82f6;
-    --accent-fg: #f8fafc;
-    --danger: #f87171;
-    --ok: #4ade80;
+    --bg: #0b1020;
+    --bg-elevated: #121b2f;
+    --bg-muted: #17243c;
+    --border: #263453;
+    --text: #edf1fb;
+    --text-muted: #8e9bb7;
+    --accent: #9b8cff;
+    --accent-fg: #101327;
+    --danger: #fda4af;
+    --ok: #86efac;
     --warn: #facc15;
+  }
+
+  :root:not([data-theme="light"]):not([data-theme="dark"]) body {
+    background: radial-gradient(ellipse at 50% -20%, #18244a 0, transparent 52%), var(--bg);
   }
 }
 

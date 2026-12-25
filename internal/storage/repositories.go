@@ -128,6 +128,18 @@ type RunRecord struct {
 	AgentSnapshotJSON *string // durable agent identity; set on create, immutable after insert
 }
 
+// RunTimingRecord joins a run to its loop's type/project so callers can
+// bucket run durations by role without a second loop lookup. MetadataJSON
+// is copied through so seat/flow-step labels survive for display.
+type RunTimingRecord struct {
+	LoopType     string
+	ProjectID    string
+	MetadataJSON *string
+	Status       string
+	StartedAt    string
+	EndedAt      *string
+}
+
 type AgentExecutionRecord struct {
 	ID                 string
 	ProjectID          *string
@@ -1106,6 +1118,42 @@ func (r *RunsRepository) ListSince(ctx context.Context, sinceISO string) ([]RunR
 	defer rows.Close()
 
 	return scanRuns(rows)
+}
+
+// ListTimingsSince returns runs that started at or after sinceISO together
+// with their loop's type, project, and metadata. The dashboard timeseries
+// passes a since bound one maximum-run-length before the visible window so
+// long runs overlapping the window start are included.
+func (r *RunsRepository) ListTimingsSince(ctx context.Context, sinceISO string) ([]RunTimingRecord, error) {
+	rows, err := r.q.QueryContext(ctx, `SELECT l.type, l.project_id, l.metadata_json, r.status, r.started_at, r.ended_at
+		FROM runs r JOIN loops l ON l.id = r.loop_id
+		WHERE r.started_at >= ? ORDER BY r.started_at DESC`, sinceISO)
+	if err != nil {
+		return nil, fmt.Errorf("list run timings since: %w", err)
+	}
+	defer rows.Close()
+
+	records := make([]RunTimingRecord, 0)
+	for rows.Next() {
+		var record RunTimingRecord
+		var endedAt sql.NullString
+		var metadataJSON sql.NullString
+		if err := rows.Scan(&record.LoopType, &record.ProjectID, &metadataJSON, &record.Status, &record.StartedAt, &endedAt); err != nil {
+			return nil, fmt.Errorf("scan run timing row: %w", err)
+		}
+		if metadataJSON.Valid {
+			record.MetadataJSON = &metadataJSON.String
+		}
+		if endedAt.Valid {
+			record.EndedAt = &endedAt.String
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate run timing rows: %w", err)
+	}
+
+	return records, nil
 }
 
 func (r *RunsRepository) ListByStatus(ctx context.Context, status string) ([]RunRecord, error) {
