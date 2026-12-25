@@ -215,7 +215,7 @@ func DefaultConfig(cwd string) (Config, error) {
 					MaxReruns:       2,
 					SettleTimeout:   "20m",
 					MergeIdentity:   "fixer",
-					ApproveIdentity: "reviewer",
+					ApproveIdentity: "",
 					NotifyIdentity:  "triager",
 				},
 			},

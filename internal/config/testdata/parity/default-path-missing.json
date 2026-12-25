@@ -175,7 +175,7 @@
             "apiRetryAttempts": 3
           },
           "mergeQueue": {
-            "approveIdentity": "reviewer",
+            "approveIdentity": "",
             "enabled": false,
             "label": "looper:merge",
             "maxReruns": 2,
