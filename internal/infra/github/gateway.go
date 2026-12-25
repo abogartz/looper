@@ -1780,7 +1780,11 @@ func (g *Gateway) ListWorkflowRuns(ctx context.Context, input ListWorkflowRunsIn
 	if limit <= 0 {
 		limit = 20
 	}
-	args := []string{"api", fmt.Sprintf("repos/%s/actions/runs?per_page=%d&branch=%s", repo, limit, url.QueryEscape(input.Branch))}
+	// Trim to the fields the queue reads: 30 full run objects measured
+	// 419KB live, over the 256KB gh output cap, which failed every settle
+	// evaluation.
+	args := []string{"api", fmt.Sprintf("repos/%s/actions/runs?per_page=%d&branch=%s", repo, limit, url.QueryEscape(input.Branch)),
+		"--jq", `{workflow_runs: [.workflow_runs[] | {databaseId, name, head_sha, status, conclusion, created_at}]}`}
 	if hostname != "" {
 		args = append(args, "--hostname", hostname)
 	}
