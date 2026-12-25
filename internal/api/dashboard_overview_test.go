@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -231,6 +233,31 @@ func TestDashboardMergeQueueReadsLabelMarkerAndChecks(t *testing.T) {
 
 	// Second request must come from the 60s cache, not another gh list.
 	assertEqual(t, float64(gateway.listCallCount()), float64(1))
+}
+
+func TestDashboardMergeQueueHidesContextCanceledErrors(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/dashboard/merge-queue", nil)
+
+	canceled := &fakeMergeQueueGateway{listErr: fmt.Errorf("start command: %w", context.Canceled)}
+	h, _ := mergeQueueTestHandler(t, canceled)
+	recorder := httptest.NewRecorder()
+	h.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", recorder.Code, recorder.Body.String())
+	}
+	data := parseJSONMap(t, recorder.Body.Bytes())["data"].(map[string]any)
+	if errs, ok := data["errors"].([]any); !ok || len(errs) != 0 {
+		t.Fatalf("errors = %v, want empty for a canceled sweep", data["errors"])
+	}
+
+	broken := &fakeMergeQueueGateway{listErr: errors.New("gh exploded")}
+	h2, _ := mergeQueueTestHandler(t, broken)
+	recorder2 := httptest.NewRecorder()
+	h2.ServeHTTP(recorder2, req)
+	data2 := parseJSONMap(t, recorder2.Body.Bytes())["data"].(map[string]any)
+	if errs, ok := data2["errors"].([]any); !ok || len(errs) != 1 {
+		t.Fatalf("errors = %v, want 1 standing failure", data2["errors"])
+	}
 }
 
 func TestDashboardMergeQueueDisabledSkipsGitHub(t *testing.T) {

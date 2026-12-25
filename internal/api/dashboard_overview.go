@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"sort"
@@ -366,6 +367,14 @@ func (h *Handler) buildMergeQueueResponse(ctx context.Context) (mergeQueueRespon
 	return fetched, nil
 }
 
+// isTransientCancelError reports whether err is a context cancellation —
+// typically a daemon shutdown or sweep timeout cutting work short. The next
+// sweep retries the same work, so such errors are transient noise rather
+// than standing failures worth an operator's attention.
+func isTransientCancelError(err error) bool {
+	return errors.Is(err, context.Canceled)
+}
+
 func (h *Handler) mergeQueueGateway() mergeQueueGitHubGateway {
 	if h.mergeQueueGitHub != nil {
 		return h.mergeQueueGitHub
@@ -409,7 +418,12 @@ func (h *Handler) fetchMergeQueue(ctx context.Context, now time.Time) (mergeQueu
 			Repo: repo, CWD: project.RepoPath, Label: label, Limit: 50,
 		})
 		if err != nil {
-			response.Errors = append(response.Errors, mergeQueueProjectError{ProjectID: project.ID, Message: err.Error()})
+			// Cancellation means the sweep was cut short (shutdown, timeout);
+			// the next sweep retries the same work, so it is noise, not a
+			// standing failure to show the operator.
+			if !isTransientCancelError(err) {
+				response.Errors = append(response.Errors, mergeQueueProjectError{ProjectID: project.ID, Message: err.Error()})
+			}
 			continue
 		}
 		anySucceeded = true
@@ -476,9 +490,11 @@ func (h *Handler) fetchMergeQueueItems(
 
 			detail, err := gateway.ViewPullRequest(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: summary.Number, CWD: cwd})
 			if err != nil {
-				mu.Lock()
-				errs = append(errs, mergeQueueProjectError{ProjectID: projectID, PRNumber: summary.Number, Message: err.Error()})
-				mu.Unlock()
+				if !isTransientCancelError(err) {
+					mu.Lock()
+					errs = append(errs, mergeQueueProjectError{ProjectID: projectID, PRNumber: summary.Number, Message: err.Error()})
+					mu.Unlock()
+				}
 				return
 			}
 
