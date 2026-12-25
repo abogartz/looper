@@ -367,7 +367,7 @@ export function LoopsPage() {
           />
           Loops
         </h1>
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--text-muted)]">
           <label className="flex items-center gap-1.5">
             <span className="uppercase tracking-wide">Status</span>
             <select
@@ -417,7 +417,7 @@ export function LoopsPage() {
               onRowClick={onRowClick}
             />
             {total != null && total > 0 && totalPages != null ? (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--text-muted)]">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-[12px] text-[var(--text-muted)]">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="mono">
                     {rangeStart}–{rangeEnd} of {total}

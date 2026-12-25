@@ -38,7 +38,7 @@ function checksChip(item: MergeQueueItem) {
       : `${item.checksState} ${item.checksPassed}/${item.checksTotal}`;
   return (
     <span
-      className="mono inline-flex items-center gap-1 text-[11px]"
+      className="mono inline-flex items-center gap-1 text-[12px]"
       style={{ color }}
       title={`passed ${item.checksPassed} · failed ${item.checksFailed} · pending ${item.checksPending}`}
     >
@@ -57,7 +57,7 @@ function reviewChip(item: MergeQueueItem) {
   const approved = item.reviewDecision.toUpperCase() === "APPROVED";
   return (
     <span
-      className="mono text-[11px]"
+      className="mono text-[12px]"
       style={{ color: approved ? "var(--ok)" : "var(--warn)" }}
     >
       {approved ? "approved" : "review required"}
@@ -98,7 +98,7 @@ export function MergeQueuePanel({
             : "GitHub label + marker state"}
         </span>
         {data?.stale ? (
-          <span className="mono text-[11px]" style={{ color: "var(--warn)" }}>
+          <span className="mono text-[12px]" style={{ color: "var(--warn)" }}>
             stale — GitHub fetch failed, showing last good snapshot
           </span>
         ) : null}
@@ -161,13 +161,13 @@ export function MergeQueuePanel({
                     {item.title || "—"}
                   </span>
                   <span
-                    className="mono text-[11px] font-medium uppercase tracking-wide"
+                    className="mono text-[12px] font-medium uppercase tracking-wide"
                     style={{ color: phaseColor(item.phase, item.halted) }}
                   >
                     {phaseLabel}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[var(--text-muted)]">
                   <span title={item.projectId}>{project?.name ?? item.projectId}</span>
                   {item.state === "MERGED" ? (
                     <span className="mono" style={{ color: "var(--accent)" }}>
@@ -197,7 +197,7 @@ export function MergeQueuePanel({
                     {item.requiredChecks.map((check) => (
                       <span
                         key={check.name}
-                        className="mono rounded border border-[var(--border)] px-1 py-px text-[10px]"
+                        className="mono rounded border border-[var(--border)] px-1 py-px text-[12px]"
                         style={{
                           color:
                             check.state === "success"
@@ -215,7 +215,7 @@ export function MergeQueuePanel({
                 ) : null}
                 {item.reason ? (
                   <p
-                    className="m-0 mt-1 text-[11px]"
+                    className="m-0 mt-1 text-[12px]"
                     style={{ color: "var(--danger)" }}
                     title={item.reason}
                   >
@@ -231,7 +231,7 @@ export function MergeQueuePanel({
       {data && data.errors.length > 0 ? (
         <div className="mt-2 flex flex-col gap-0.5">
           {data.errors.map((err, i) => (
-            <p key={i} className="m-0 text-[11px]" style={{ color: "var(--danger)" }}>
+            <p key={i} className="m-0 text-[12px]" style={{ color: "var(--danger)" }}>
               {projectsById.get(err.projectId)?.name ?? err.projectId}
               {err.prNumber ? `#${err.prNumber}` : ""}: {err.message}
             </p>

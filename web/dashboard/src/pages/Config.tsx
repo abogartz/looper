@@ -123,7 +123,7 @@ function SourceBadge({ meta }: { meta?: ConfigFieldMetadata }) {
   const source = meta?.source ?? "unknown";
   const applyMode = meta?.applyMode ?? "unknown";
   return (
-    <span className="flex shrink-0 items-center gap-1 mono text-[10px] text-[var(--text-muted)]">
+    <span className="flex shrink-0 items-center gap-1 mono text-[12px] text-[var(--text-muted)]">
       <span className="rounded border border-[var(--border)] px-1 py-px">
         {source}
       </span>
@@ -175,11 +175,11 @@ function FieldFrame({
           </label>
           <SourceBadge meta={meta} />
         </div>
-        <code className="block break-all text-[10px] text-[var(--text-muted)]">
+        <code className="block break-all text-[12px] text-[var(--text-muted)]">
           {path}
         </code>
         {!editable ? (
-          <p className="m-0 mt-0.5 text-[10px] text-[var(--text-muted)]">
+          <p className="m-0 mt-0.5 text-[12px] text-[var(--text-muted)]">
             {meta?.source === "env" || meta?.source === "cli"
               ? `Read-only: ${meta.source.toUpperCase()} is the active authority.`
               : "Read-only in the dashboard."}
@@ -209,12 +209,12 @@ function FieldFrame({
           ) : null}
         </div>
         {unset ? (
-          <p className="m-0 mt-1 text-[10px] text-[var(--warn)]">
+          <p className="m-0 mt-1 text-[12px] text-[var(--warn)]">
             Unsaved: will remove the file value on Save (next authority wins).
           </p>
         ) : null}
         {dirty || unset ? (
-          <p className="m-0 mt-1 text-[10px] text-[var(--warn)]">
+          <p className="m-0 mt-1 text-[12px] text-[var(--warn)]">
             Unsaved draft
             {unset ? null : (
               <>
@@ -226,7 +226,7 @@ function FieldFrame({
           </p>
         ) : null}
         {error ? (
-          <p className="m-0 mt-1 text-[11px] text-[var(--danger)]" role="alert">
+          <p className="m-0 mt-1 text-[12px] text-[var(--danger)]" role="alert">
             {error}
           </p>
         ) : null}
@@ -464,7 +464,7 @@ function AgentProfiles({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="m-0 text-[12px] font-medium">Agent profiles</h3>
-          <p className="m-0 text-[10px] text-[var(--text-muted)]">
+          <p className="m-0 text-[12px] text-[var(--text-muted)]">
             Named vendor/model presets referenced by coding-role agent bindings.
             Params are not editable here.
           </p>
@@ -474,7 +474,7 @@ function AgentProfiles({
 
       <div className="mt-2 flex flex-col gap-2">
         {ids.length === 0 ? (
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="text-[12px] text-[var(--text-muted)]">
             No agent profiles configured.
           </span>
         ) : null}
@@ -551,7 +551,7 @@ function AgentProfiles({
             >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <code
-                  className={`text-[11px] ${pendingRemoval ? "line-through" : ""}`}
+                  className={`text-[12px] ${pendingRemoval ? "line-through" : ""}`}
                 >
                   {id}
                 </code>
@@ -559,7 +559,7 @@ function AgentProfiles({
                   {pendingRemoval ? (
                     <button
                       type="button"
-                      className="border-0 bg-transparent p-0 text-[10px] text-[var(--accent)]"
+                      className="border-0 bg-transparent p-0 text-[12px] text-[var(--accent)]"
                       disabled={disabled}
                       onClick={() => onUndoRemoveProfile(id)}
                     >
@@ -581,7 +581,7 @@ function AgentProfiles({
               <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
                 <div className="min-w-0">
                   <div className="flex items-start gap-1.5">
-                    <label className="min-w-0 flex-1 text-[11px]">
+                    <label className="min-w-0 flex-1 text-[12px]">
                       <span className="text-[var(--text-muted)]">Vendor</span>
                       <select
                         aria-label={vendorPath}
@@ -638,14 +638,14 @@ function AgentProfiles({
                     ) : null}
                   </div>
                   {vendorUnset ? (
-                    <p className="m-0 mt-1 text-[10px] text-[var(--warn)]">
+                    <p className="m-0 mt-1 text-[12px] text-[var(--warn)]">
                       Pending: remove profile vendor (inherit global).
                     </p>
                   ) : null}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-start gap-1.5">
-                    <div className="min-w-0 flex-1 text-[11px]">
+                    <div className="min-w-0 flex-1 text-[12px]">
                       <span className="text-[var(--text-muted)]">Model</span>
                       <div className="mt-0.5">
                         <ModelCombobox
@@ -700,14 +700,14 @@ function AgentProfiles({
                     ) : null}
                   </div>
                   {modelUnset ? (
-                    <p className="m-0 mt-1 text-[10px] text-[var(--warn)]">
+                    <p className="m-0 mt-1 text-[12px] text-[var(--warn)]">
                       Pending: remove profile model (inherit previous layer).
                     </p>
                   ) : null}
                 </div>
               </div>
               {(errors[vendorPath] || errors[modelPath] || errors[wholePath]) && (
-                <p className="m-0 mt-1 text-[11px] text-[var(--danger)]" role="alert">
+                <p className="m-0 mt-1 text-[12px] text-[var(--danger)]" role="alert">
                   {errors[wholePath] || errors[vendorPath] || errors[modelPath]}
                 </p>
               )}
@@ -761,12 +761,12 @@ function AgentProfiles({
         </Button>
       </div>
       {!editableByAuthority ? (
-        <p className="m-0 mt-1 text-[10px] text-[var(--text-muted)]">
+        <p className="m-0 mt-1 text-[12px] text-[var(--text-muted)]">
           Agent profiles are read-only under the active config authority.
         </p>
       ) : null}
       {localError ? (
-        <p className="m-0 mt-1 text-[11px] text-[var(--danger)]" role="alert">
+        <p className="m-0 mt-1 text-[12px] text-[var(--danger)]" role="alert">
           {localError}
         </p>
       ) : null}
@@ -837,7 +837,7 @@ function AgentEnvironment({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="m-0 text-[12px] font-medium">Agent environment</h3>
-          <p className="m-0 text-[10px] text-[var(--text-muted)]">
+          <p className="m-0 text-[12px] text-[var(--text-muted)]">
             Values are write-only and are never returned by the daemon.
           </p>
         </div>
@@ -846,7 +846,7 @@ function AgentEnvironment({
 
       <div className="mt-2 flex flex-wrap gap-1.5">
         {keys.length === 0 ? (
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="text-[12px] text-[var(--text-muted)]">
             No agent environment variables configured.
           </span>
         ) : null}
@@ -860,7 +860,7 @@ function AgentEnvironment({
           return (
             <span
               key={envKey}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 mono text-[11px]"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 mono text-[12px]"
             >
               <span className={pendingRemoval ? "line-through opacity-60" : ""}>
                 {envKey}
@@ -871,7 +871,7 @@ function AgentEnvironment({
               {pendingRemoval ? (
                 <button
                   type="button"
-                  className="border-0 bg-transparent p-0 text-[10px] text-[var(--accent)]"
+                  className="border-0 bg-transparent p-0 text-[12px] text-[var(--accent)]"
                   disabled={disabled}
                   onClick={() => onUndoRemove(envKey)}
                 >
@@ -943,12 +943,12 @@ function AgentEnvironment({
         </Button>
       </div>
       {!editableByAuthority ? (
-        <p className="m-0 mt-1 text-[10px] text-[var(--text-muted)]">
+        <p className="m-0 mt-1 text-[12px] text-[var(--text-muted)]">
           Agent environment is read-only under the active config authority.
         </p>
       ) : null}
       {localError ? (
-        <p className="m-0 mt-1 text-[11px] text-[var(--danger)]" role="alert">
+        <p className="m-0 mt-1 text-[12px] text-[var(--danger)]" role="alert">
           {localError}
         </p>
       ) : null}
@@ -957,7 +957,7 @@ function AgentEnvironment({
         .map(([path, message]) => (
           <p
             key={path}
-            className="m-0 mt-1 text-[11px] text-[var(--danger)]"
+            className="m-0 mt-1 text-[12px] text-[var(--danger)]"
             role="alert"
           >
             <code>{path}</code>: {message}
@@ -984,7 +984,7 @@ function ReloadWarning({ data }: { data: ConfigData }) {
         {lastAppliedAt ? ` from ${formatTs(lastAppliedAt)}` : ""}.
       </p>
       {lastError ? (
-        <pre className="m-0 mt-1 whitespace-pre-wrap break-words mono text-[11px] text-[var(--danger)]">
+        <pre className="m-0 mt-1 whitespace-pre-wrap break-words mono text-[12px] text-[var(--danger)]">
           {lastError}
         </pre>
       ) : null}
@@ -993,7 +993,7 @@ function ReloadWarning({ data }: { data: ConfigData }) {
           {rejectedPaths.map((path) => (
             <code
               key={path}
-              className="rounded border border-[var(--border)] px-1 py-px text-[10px]"
+              className="rounded border border-[var(--border)] px-1 py-px text-[12px]"
             >
               {path}
             </code>
@@ -1001,7 +1001,7 @@ function ReloadWarning({ data }: { data: ConfigData }) {
         </div>
       ) : null}
       {lastAttemptAt ? (
-        <p className="m-0 mt-1 mono text-[10px] text-[var(--text-muted)]">
+        <p className="m-0 mt-1 mono text-[12px] text-[var(--text-muted)]">
           attempted {formatTs(lastAttemptAt)}
         </p>
       ) : null}
@@ -1077,7 +1077,7 @@ function AdvancedGroupSection({
         <span className="flex items-center gap-2">
           <span
             aria-hidden
-            className="inline-block w-2 text-[10px] text-[var(--text-muted)]"
+            className="inline-block w-2 text-[12px] text-[var(--text-muted)]"
           >
             {open ? "▾" : "▸"}
           </span>
@@ -1086,19 +1086,19 @@ function AdvancedGroupSection({
           </span>
           {dirtyCount > 0 ? (
             <span
-              className="rounded border border-[var(--warn)] px-1 py-px mono text-[10px] text-[var(--warn)]"
+              className="rounded border border-[var(--warn)] px-1 py-px mono text-[12px] text-[var(--warn)]"
               title={`${dirtyCount} unsaved in ${group.title}`}
             >
               {dirtyCount}
             </span>
           ) : null}
         </span>
-        <span className="mono text-[10px] text-[var(--text-muted)]">
+        <span className="mono text-[12px] text-[var(--text-muted)]">
           {meta}
         </span>
       </summary>
       <div id={`config-adv-body-${group.id}`} className="px-3 py-2">
-        <p className="m-0 mb-1 text-[11px] text-[var(--text-muted)]">
+        <p className="m-0 mb-1 text-[12px] text-[var(--text-muted)]">
           {group.description}
         </p>
         <div>{paths.map(renderField)}</div>
@@ -1737,7 +1737,7 @@ export function ConfigPage() {
             />
             Configuration
           </h1>
-          <p className="m-0 mt-0.5 text-[11px] text-[var(--text-muted)]">
+          <p className="m-0 mt-0.5 text-[12px] text-[var(--text-muted)]">
             Hot-safe global policy. Common settings are shown first; the rest
             live under Advanced. Changes apply to new runs only.
           </p>
@@ -1745,7 +1745,7 @@ export function ConfigPage() {
         <div className="flex items-center gap-1.5">
           {formDirtyCount > 0 ? (
             <span
-              className="mono text-[11px] text-[var(--warn)]"
+              className="mono text-[12px] text-[var(--warn)]"
               data-testid="config-dirty-count"
             >
               {formDirtyCount} unsaved
@@ -1783,7 +1783,7 @@ export function ConfigPage() {
 
       {/* Compact single-line source strip — was a heavy 4-col card. */}
       <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] text-[var(--text-muted)]"
         aria-label="Configuration source"
       >
         <span>
@@ -1857,7 +1857,7 @@ export function ConfigPage() {
 
       {/* Essentials — curated common knobs, always expanded. */}
       <Card title="Common settings" data-testid="config-essentials">
-        <p className="m-0 mb-1 text-[11px] text-[var(--text-muted)]">
+        <p className="m-0 mb-1 text-[12px] text-[var(--text-muted)]">
           The knobs most operators tune. Everything else is under Advanced
           below.
         </p>
@@ -1881,7 +1881,7 @@ export function ConfigPage() {
         >
           <div>
             <h3 className="m-0 text-[12px] font-medium">Role agent bindings</h3>
-            <p className="m-0 text-[10px] text-[var(--text-muted)]">
+            <p className="m-0 text-[12px] text-[var(--text-muted)]">
               Optional profile / vendor / model override per coding role. Leave
               blank to inherit the global agent.
             </p>
@@ -1893,7 +1893,7 @@ export function ConfigPage() {
                 className="rounded border border-[var(--border)] px-2 py-1.5"
                 data-config-group={`roles.${role}.agent`}
               >
-                <div className="mb-1 text-[11px] font-medium capitalize">
+                <div className="mb-1 text-[12px] font-medium capitalize">
                   {role}
                 </div>
                 <div>
@@ -1919,7 +1919,7 @@ export function ConfigPage() {
           >
             Advanced
           </h2>
-          <span className="text-[11px] text-[var(--text-muted)]">
+          <span className="text-[12px] text-[var(--text-muted)]">
             Expand a section to reveal less-tuned knobs.
           </span>
         </div>
@@ -2016,7 +2016,7 @@ export function ConfigPage() {
         <ul className="m-0 mt-1 list-disc pl-4">
           {confirmChanges.map((change) => (
             <li key={change.path}>
-              {change.label} <code className="text-[10px] text-[var(--text-muted)]">{change.path}</code>
+              {change.label} <code className="text-[12px] text-[var(--text-muted)]">{change.path}</code>
             </li>
           ))}
         </ul>

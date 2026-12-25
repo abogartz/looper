@@ -60,8 +60,8 @@ export function LoopTypeBadge({
   const label = toLabel(type ?? "");
   const sizing =
     size === "sm"
-      ? "px-1.5 py-0 text-[10px]"
-      : "px-2 py-[1px] text-[11px]";
+      ? "px-1.5 py-0 text-[12px]"
+      : "px-2 py-[1px] text-[12px]";
   return (
     <span
       className={`inline-flex items-center rounded border font-semibold uppercase tracking-wide leading-tight ${sizing}`}

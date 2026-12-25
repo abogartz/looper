@@ -49,7 +49,7 @@ export function DataTable<T>({
           ))}
         </colgroup>
         <thead>
-          <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+          <tr className="border-b border-[var(--border)] text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
             {columns.map((col) => (
               <th
                 key={col.key}

@@ -56,7 +56,7 @@ export function TimeseriesChart({
               type="button"
               onClick={() => onWindowChange(w)}
               className={
-                "rounded px-2 py-0.5 text-[11px] font-medium " +
+                "rounded px-2 py-0.5 text-[12px] font-medium " +
                 (w === window
                   ? "bg-[var(--bg-elevated)] text-[var(--text)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]")
@@ -219,7 +219,7 @@ export function TimeseriesChart({
         </>
       )}
       {error && data ? (
-        <p className="m-0 mt-1 text-[11px] text-[var(--danger)]">
+        <p className="m-0 mt-1 text-[12px] text-[var(--danger)]">
           Refresh failed: {error}
         </p>
       ) : null}

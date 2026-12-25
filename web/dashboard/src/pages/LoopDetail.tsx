@@ -107,7 +107,7 @@ function ForgeLink({
       title={href}
       className={`group inline-flex max-w-full items-baseline gap-1 rounded-[2px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${FORGE_LINK_CLASSES[palette]}`}
     >
-      <span className="text-[10px] font-semibold uppercase tracking-wider opacity-70 group-hover:opacity-100">
+      <span className="text-[12px] font-semibold uppercase tracking-wider opacity-70 group-hover:opacity-100">
         {label}
       </span>
       <span className="mono truncate border-b border-[var(--forge-border)] text-[12px] transition-[border-color] group-hover:border-[var(--forge-border-hover)] group-focus-visible:border-[var(--forge-border-hover)]">
@@ -578,7 +578,7 @@ function LogsPane({ selector }: { selector: string }) {
       title="Logs"
       actions={
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+          <span className="mr-1 text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
             {status}
           </span>
           <Button
@@ -607,7 +607,7 @@ function LogsPane({ selector }: { selector: string }) {
       ) : null}
       <pre
         ref={preRef}
-        className="mono m-0 max-h-[min(60vh,520px)] overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border)] bg-[var(--bg)] p-2 text-[11px] leading-snug text-[var(--text)]"
+        className="mono m-0 max-h-[min(60vh,520px)] overflow-auto whitespace-pre-wrap break-words rounded border border-[var(--border)] bg-[var(--bg)] p-2 text-[12px] leading-snug text-[var(--text)]"
       >
         {text || (phase === "connecting" ? "Connecting…" : "—")}
       </pre>
@@ -730,12 +730,12 @@ function SummaryCard({
       </dl>
       {failureReason ? (
         <div className="mt-2">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Failure reason
           </div>
           <pre
             title={failureReason}
-            className="mono m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-[11px] leading-snug"
+            className="mono m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-[12px] leading-snug"
             style={{
               borderColor:
                 "color-mix(in srgb, var(--danger) 40%, var(--border))",

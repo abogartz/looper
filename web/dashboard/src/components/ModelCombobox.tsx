@@ -523,21 +523,21 @@ export function ModelCombobox({
           data-testid="model-combobox-popup"
         >
           {!vendor ? (
-            <p className="m-0 px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+            <p className="m-0 px-2 py-1.5 text-[12px] text-[var(--text-muted)]">
               Select a vendor first — suggestions will load automatically. You
               can still type any model id.
             </p>
           ) : null}
           {probeError ? (
             <p
-              className="m-0 border-b border-[var(--border)] px-2 py-1 text-[10px] text-[var(--warn)]"
+              className="m-0 border-b border-[var(--border)] px-2 py-1 text-[12px] text-[var(--warn)]"
               role="status"
             >
               {probeError}
             </p>
           ) : null}
           {loading && (!entries || entries.length === 0) ? (
-            <p className="m-0 px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+            <p className="m-0 px-2 py-1.5 text-[12px] text-[var(--text-muted)]">
               Loading suggestions…
             </p>
           ) : null}
@@ -598,7 +598,7 @@ export function ModelCombobox({
                     {label}
                   </span>
                   {sub ? (
-                    <span className="text-[10px] text-[var(--text-muted)]">
+                    <span className="text-[12px] text-[var(--text-muted)]">
                       {sub}
                     </span>
                   ) : null}
@@ -610,7 +610,7 @@ export function ModelCombobox({
                 role="option"
                 aria-selected={false}
                 aria-disabled
-                className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]"
+                className="px-2 py-1.5 text-[12px] text-[var(--text-muted)]"
               >
                 No suggestions. Type a model id to use it directly.
               </li>

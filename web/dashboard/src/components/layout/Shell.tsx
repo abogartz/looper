@@ -109,7 +109,7 @@ export function Shell({
             </Link>
             <HealthDot healthy={chromeHealthy} />
             <span
-              className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[12px] text-[var(--text-muted)]"
               title="Active runs"
             >
               <span className="uppercase tracking-wide">runs</span>
@@ -153,7 +153,7 @@ export function Shell({
                   !activeRuns.error &&
                   activeRuns.data != null &&
                   activeCount > 0 ? (
-                    <span className="ml-1 mono text-[10px] text-[var(--ok)]">
+                    <span className="ml-1 mono text-[12px] text-[var(--ok)]">
                       {activeCount}
                     </span>
                   ) : null}
@@ -163,7 +163,7 @@ export function Shell({
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
-            <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
               <span className="uppercase tracking-wide">Project</span>
               <select
                 className="max-w-[200px] rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-[12px] text-[var(--text)]"
@@ -191,7 +191,7 @@ export function Shell({
         </div>
         {showStaleBanner ? (
           <div
-            className="border-t border-[var(--border)] bg-[var(--bg-muted)] px-3 py-1 text-[11px] text-[var(--danger)]"
+            className="border-t border-[var(--border)] bg-[var(--bg-muted)] px-3 py-1 text-[12px] text-[var(--danger)]"
             aria-live="polite"
           >
             Stale data
@@ -206,7 +206,7 @@ export function Shell({
         <Outlet />
       </main>
 
-      <footer className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+      <footer className="border-t border-[var(--border)] px-3 py-1.5 text-[12px] text-[var(--text-muted)]">
         <span className="mono">{version ? `v${version}` : "—"}</span>
       </footer>
     </div>

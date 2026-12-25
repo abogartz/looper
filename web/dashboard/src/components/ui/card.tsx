@@ -9,7 +9,7 @@ type CardProps = HTMLAttributes<HTMLDivElement> & {
 export function Card({ title, actions, children, className = "", ...rest }: CardProps) {
   return (
     <section
-      className={`rounded border border-[var(--border)] bg-[var(--bg-elevated)] ${className}`}
+      className={`looper-enter rounded border border-[var(--border)] bg-[var(--bg-elevated)] ${className}`}
       {...rest}
     >
       {(title || actions) && (

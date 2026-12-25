@@ -7,11 +7,11 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const variants: Record<NonNullable<ButtonProps["variant"]>, string> = {
   default:
-    "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)] hover:opacity-90",
+    "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)] hover:brightness-110 active:brightness-95",
   ghost:
-    "bg-transparent text-[var(--text)] border-[var(--border)] hover:bg-[var(--bg-muted)]",
+    "bg-transparent text-[var(--text)] border-[var(--border)] hover:bg-[var(--bg-muted)] hover:border-[var(--text-muted)] active:bg-[var(--bg-muted)]",
   danger:
-    "bg-transparent text-[var(--danger)] border-[var(--danger)] hover:bg-[var(--bg-muted)]",
+    "bg-transparent text-[var(--danger)] border-[var(--danger)] hover:bg-[var(--bg-muted)] hover:brightness-110 active:brightness-95",
 };
 
 const sizes: Record<NonNullable<ButtonProps["size"]>, string> = {
@@ -29,7 +29,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center rounded border font-medium disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded border font-medium disabled:opacity-50 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
       {...rest}
     />
   );

@@ -210,7 +210,7 @@ function SummaryCard({
           {value}
         </p>
         <p
-          className="m-0 truncate text-[11px] text-[var(--text-muted)]"
+          className="m-0 truncate text-[12px] text-[var(--text-muted)]"
           title={typeof detail === "string" ? detail : undefined}
         >
           {detail}
@@ -574,7 +574,7 @@ export function OverviewPage({
               projectId ? `Active loops · project ${projectId}` : "Active loops"
             }
             actions={
-              <span className="mono text-[11px] text-[var(--text-muted)]">
+              <span className="mono text-[12px] text-[var(--text-muted)]">
                 {activeSortedRows.length} running
               </span>
             }
@@ -617,7 +617,7 @@ export function OverviewPage({
                           {runStepLabel(run)}
                         </span>
                         <span
-                          className="min-w-0 truncate text-[11px] text-[var(--text-muted)]"
+                          className="min-w-0 truncate text-[12px] text-[var(--text-muted)]"
                           title={run.projectId}
                         >
                           {project?.name ?? run.projectId}
@@ -630,7 +630,7 @@ export function OverviewPage({
                         />
                         {run.startedAt ? (
                           <span
-                            className="mono text-[11px] text-[var(--text-muted)]"
+                            className="mono text-[12px] text-[var(--text-muted)]"
                             title={`started ${run.startedAt}`}
                           >
                             {formatAge(run.startedAt)}
@@ -638,7 +638,7 @@ export function OverviewPage({
                         ) : null}
                         {healthNow ? (
                           <span
-                            className="mono text-[11px]"
+                            className="mono text-[12px]"
                             style={{ color: healthNow.color }}
                             title={
                               run.agent?.lastHeartbeatAt
@@ -667,7 +667,7 @@ export function OverviewPage({
                         </span>
                         {run.lastFailureReason?.trim() ? (
                           <span
-                            className="w-full truncate text-[11px]"
+                            className="w-full truncate text-[12px]"
                             style={{ color: "var(--warn)" }}
                             title={run.lastFailureReason}
                           >
@@ -688,7 +688,7 @@ export function OverviewPage({
             title="Needs attention"
             actions={
               <span
-                className="mono text-[11px] font-medium"
+                className="mono text-[12px] font-medium"
                 style={{
                   color: attentionRows.length > 0 ? "var(--danger)" : "var(--ok)",
                 }}
@@ -722,7 +722,7 @@ export function OverviewPage({
                           <span className="text-[12px] font-medium">
                             {runStepLabel(run)}
                           </span>
-                          <span className="text-[11px] text-[var(--text-muted)]">
+                          <span className="text-[12px] text-[var(--text-muted)]">
                             {project?.name ?? run.projectId}
                           </span>
                           <span onClick={(e) => e.stopPropagation()}>
@@ -731,14 +731,14 @@ export function OverviewPage({
                         </div>
                         {run.lastFailureReason?.trim() ? (
                           <p
-                            className="m-0 mt-1 text-[11px] leading-snug"
+                            className="m-0 mt-1 text-[12px] leading-snug"
                             style={{ color: "var(--danger)" }}
                             title={run.lastFailureReason}
                           >
                             {truncateReason(run.lastFailureReason, 160)}
                           </p>
                         ) : (
-                          <p className="m-0 mt-1 text-[11px] text-[var(--text-muted)]">
+                          <p className="m-0 mt-1 text-[12px] text-[var(--text-muted)]">
                             manual intervention (no reason recorded)
                           </p>
                         )}
@@ -749,7 +749,7 @@ export function OverviewPage({
               </ul>
             )}
             {status?.scheduler?.failedItems != null ? (
-              <p className="m-0 mt-2 text-[11px] text-[var(--text-muted)]">
+              <p className="m-0 mt-2 text-[12px] text-[var(--text-muted)]">
                 {status.scheduler.failedItems} queue item(s) parked in
                 manual_intervention across the loops above.
               </p>

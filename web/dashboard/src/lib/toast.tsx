@@ -77,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <Button
               variant="ghost"
               size="sm"
-              className="shrink-0 px-1 py-0 text-[10px]"
+              className="shrink-0 px-1 py-0 text-[12px]"
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss"
             >

@@ -389,7 +389,7 @@ export function LoopActionBar({
         })}
       </div>
       {inlineError ? (
-        <p className="m-0 text-[11px] text-[var(--danger)]">{inlineError}</p>
+        <p className="m-0 text-[12px] text-[var(--danger)]">{inlineError}</p>
       ) : null}
 
       {confirm && confirmCopy ? (
@@ -444,26 +444,26 @@ export function LoopActionBar({
           confirm.action === "retry-unusable" ? (
             <div className="mt-2 flex flex-col gap-2">
               {confirm.worktree.branch ? (
-                <p className="m-0 mono text-[11px] text-[var(--text-muted)]">
+                <p className="m-0 mono text-[12px] text-[var(--text-muted)]">
                   branch: {confirm.worktree.branch}
                 </p>
               ) : null}
               <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                     {confirm.action === "retry-unusable"
                       ? "Path to remove"
                       : "Worktree"}
                   </span>
                   <CopyButton text={confirm.worktree.worktreePath ?? ""} />
                 </div>
-                <p className="m-0 break-all mono text-[11px]">
+                <p className="m-0 break-all mono text-[12px]">
                   {confirm.worktree.worktreePath || "—"}
                 </p>
               </div>
             </div>
           ) : (
-            <p className="mt-2 mb-0 mono text-[11px] text-[var(--text-muted)]">
+            <p className="mt-2 mb-0 mono text-[12px] text-[var(--text-muted)]">
               selector: {selector}
             </p>
           )}
@@ -494,38 +494,38 @@ export function LoopActionBar({
                   : "This path is not a Looper-managed worktree, so discard is unavailable. Inspect manually, then retry only after the tree is clean or the path is fixed."}
             </p>
             {inspectGuidance.worktree.branch ? (
-              <p className="m-0 mono text-[11px] text-[var(--text-muted)]">
+              <p className="m-0 mono text-[12px] text-[var(--text-muted)]">
                 branch: {inspectGuidance.worktree.branch}
               </p>
             ) : null}
             <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Worktree
                 </span>
                 <CopyButton
                   text={inspectGuidance.worktree.worktreePath ?? ""}
                 />
               </div>
-              <p className="m-0 break-all mono text-[11px]">
+              <p className="m-0 break-all mono text-[12px]">
                 {inspectGuidance.worktree.worktreePath || "—"}
               </p>
             </div>
             {inspectGuidance.worktree.present ? (
               <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                     Jump command
                   </span>
                   <CopyButton text={inspectGuidance.jumpCommand} />
                 </div>
-                <p className="m-0 break-all mono text-[11px]">
+                <p className="m-0 break-all mono text-[12px]">
                   {inspectGuidance.jumpCommand}
                 </p>
               </div>
             ) : null}
             {inspectGuidance.offerDiscard ? (
-              <p className="m-0 text-[11px] text-[var(--text-muted)]">
+              <p className="m-0 text-[12px] text-[var(--text-muted)]">
                 After fixing or deciding to drop changes: Retry again, or run{" "}
                 <span className="mono">
                   looper retry {selector} --discard-worktree-changes --confirm
@@ -533,7 +533,7 @@ export function LoopActionBar({
               </p>
             ) : null}
             {inspectGuidance.offerClear ? (
-              <p className="m-0 text-[11px] text-[var(--text-muted)]">
+              <p className="m-0 text-[12px] text-[var(--text-muted)]">
                 After inspecting leftovers: Retry again, or run{" "}
                 <span className="mono">
                   looper retry {selector} --clear-unusable-worktree --confirm
@@ -567,23 +567,23 @@ export function LoopActionBar({
             )}
             <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Worktree
                 </span>
                 <CopyButton text={takeoverResult.worktreePath ?? ""} />
               </div>
-              <p className="m-0 break-all mono text-[11px]">
+              <p className="m-0 break-all mono text-[12px]">
                 {takeoverResult.worktreePath || "—"}
               </p>
             </div>
             <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Resume command
                 </span>
                 <CopyButton text={takeoverResult.resumeCommand ?? ""} />
               </div>
-              <p className="m-0 break-all mono text-[11px]">
+              <p className="m-0 break-all mono text-[12px]">
                 {takeoverResult.resumeCommand ||
                   (takeoverResult.supported
                     ? "—"
@@ -591,7 +591,7 @@ export function LoopActionBar({
               </p>
             </div>
             {takeoverResult.sessionId ? (
-              <p className="m-0 mono text-[11px] text-[var(--text-muted)]">
+              <p className="m-0 mono text-[12px] text-[var(--text-muted)]">
                 session: {takeoverResult.sessionId}
               </p>
             ) : null}

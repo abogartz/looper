@@ -103,3 +103,67 @@ textarea {
 .mono {
   font-family: var(--mono);
 }
+
+/* Interaction polish: every control gets a pointer cursor, a soft
+   transition, a pressed state and a visible focus ring, without each
+   call site re-declaring them. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+button,
+a,
+select,
+input,
+[role="button"] {
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
+}
+button:not(:disabled):active {
+  transform: translateY(0.5px) scale(0.99);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Subtle entrance for panels and a slow pulse for live status. */
+@keyframes looper-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes looper-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.looper-enter {
+  animation: looper-fade-in 0.2s ease-out both;
+}
+.looper-pulse {
+  animation: looper-pulse 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -369,7 +369,7 @@ export function RecoveryCard({
             title="Manual intervention required"
             className="border-[var(--warn)]"
             actions={
-              <span className="mono text-[10px] uppercase tracking-wide text-[var(--warn)]">
+              <span className="mono text-[12px] uppercase tracking-wide text-[var(--warn)]">
                 recovery
               </span>
             }
@@ -382,14 +382,14 @@ export function RecoveryCard({
               </p>
 
               <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
-                <div className="mb-1 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="mb-1 text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Failure reason
                 </div>
                 <p className="m-0 whitespace-pre-wrap break-words text-[13px]">
                   {reason}
                 </p>
                 {loop.lastFailureKind?.trim() ? (
-                  <p className="mt-1 mb-0 mono text-[11px] text-[var(--text-muted)]">
+                  <p className="mt-1 mb-0 mono text-[12px] text-[var(--text-muted)]">
                     kind: {loop.lastFailureKind.trim()}
                   </p>
                 ) : null}
@@ -397,11 +397,11 @@ export function RecoveryCard({
 
               <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                     Worktree
                   </span>
                   {loadingWt ? (
-                    <span className="text-[10px] text-[var(--text-muted)]">
+                    <span className="text-[12px] text-[var(--text-muted)]">
                       loading…
                     </span>
                   ) : (
@@ -416,7 +416,7 @@ export function RecoveryCard({
                   )}
                 </div>
                 {worktreeError ? (
-                  <p className="m-0 text-[11px] text-[var(--danger)]">
+                  <p className="m-0 text-[12px] text-[var(--danger)]">
                     {worktreeError}
                   </p>
                 ) : null}
@@ -595,7 +595,7 @@ export function RecoveryCard({
               </div>
 
               {inlineError ? (
-                <p className="m-0 text-[11px] text-[var(--danger)]">{inlineError}</p>
+                <p className="m-0 text-[12px] text-[var(--danger)]">{inlineError}</p>
               ) : null}
             </div>
           </Card>
@@ -619,12 +619,12 @@ export function RecoveryCard({
               {worktree?.worktreePath ? (
                 <div className="mt-2 rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                    <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                       Worktree
                     </span>
                     <CopyButton text={worktree.worktreePath} />
                   </div>
-                  <p className="m-0 break-all mono text-[11px]">
+                  <p className="m-0 break-all mono text-[12px]">
                     {worktree.worktreePath}
                   </p>
                 </div>
@@ -652,12 +652,12 @@ export function RecoveryCard({
               {worktree?.worktreePath ? (
                 <div className="mt-2 rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                    <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                       Path to remove
                     </span>
                     <CopyButton text={worktree.worktreePath} />
                   </div>
-                  <p className="m-0 break-all mono text-[11px]">
+                  <p className="m-0 break-all mono text-[12px]">
                     {worktree.worktreePath}
                   </p>
                 </div>
@@ -727,39 +727,39 @@ export function RecoveryCard({
                 </p>
                 <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                    <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                       Worktree path
                     </span>
                     <CopyButton text={worktree?.worktreePath ?? ""} />
                   </div>
-                  <p className="m-0 break-all mono text-[11px]">
+                  <p className="m-0 break-all mono text-[12px]">
                     {worktree?.worktreePath || "—"}
                   </p>
                 </div>
                 {worktree?.present ? (
                   <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                      <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                         Jump command
                       </span>
                       <CopyButton text={jumpCmd} />
                     </div>
-                    <p className="m-0 break-all mono text-[11px]">{jumpCmd}</p>
+                    <p className="m-0 break-all mono text-[12px]">{jumpCmd}</p>
                   </div>
                 ) : null}
                 {offersDiscard ? (
-                  <p className="m-0 text-[11px] text-[var(--text-muted)]">
+                  <p className="m-0 text-[12px] text-[var(--text-muted)]">
                     After fixing or deciding to drop changes: use Discard &amp;
                     Retry, or run{" "}
                     <span className="mono">{discardCli}</span>
                   </p>
                 ) : offersClear ? (
-                  <p className="m-0 text-[11px] text-[var(--text-muted)]">
+                  <p className="m-0 text-[12px] text-[var(--text-muted)]">
                     After inspecting leftovers: use Clear unusable path &amp; Retry,
                     or run <span className="mono">{clearCli}</span>
                   </p>
                 ) : (
-                  <p className="m-0 text-[11px] text-[var(--text-muted)]">
+                  <p className="m-0 text-[12px] text-[var(--text-muted)]">
                     Discard is unavailable for this worktree from Dashboard. Clean or
                     repair the path yourself, then Retry without discard if
                     appropriate.
@@ -789,23 +789,23 @@ export function RecoveryCard({
             </p>
             <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Worktree
                 </span>
                 <CopyButton text={takeoverResult.worktreePath ?? ""} />
               </div>
-              <p className="m-0 break-all mono text-[11px]">
+              <p className="m-0 break-all mono text-[12px]">
                 {takeoverResult.worktreePath || "—"}
               </p>
             </div>
             <div className="rounded border border-[var(--border)] bg-[var(--bg)] p-2">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                <span className="text-[12px] uppercase tracking-wide text-[var(--text-muted)]">
                   Resume command
                 </span>
                 <CopyButton text={takeoverResult.resumeCommand ?? ""} />
               </div>
-              <p className="m-0 break-all mono text-[11px]">
+              <p className="m-0 break-all mono text-[12px]">
                 {takeoverResult.resumeCommand ||
                   (takeoverResult.supported
                     ? "—"

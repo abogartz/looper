@@ -126,7 +126,7 @@ export function ProjectsPage() {
             />
             Projects
           </h1>
-          <p className="m-0 mt-0.5 text-[11px] text-[var(--text-muted)]">
+          <p className="m-0 mt-0.5 text-[12px] text-[var(--text-muted)]">
             Click a row to set the project filter and open Loops.
           </p>
         </div>
