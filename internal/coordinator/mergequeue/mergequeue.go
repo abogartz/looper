@@ -87,6 +87,12 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 		return Decision{Action: ActionNone, Reason: prior.Reason, NextMarker: *prior}
 	}
 	if snap.State == "MERGED" {
+		// A merged PR with an in-flight marker must still have its settle
+		// chain evaluated: ActionNone here would skip settle forever and
+		// leave the label and marker stuck.
+		if prior != nil && (prior.Phase == PhaseChecking || prior.Phase == PhaseSettling) {
+			return Decision{Action: ActionWaitSettle, Reason: "merged, awaiting settle", NextMarker: *prior}
+		}
 		return Decision{Action: ActionNone, Reason: "already merged", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDone, HeadSHA: snap.HeadSHA}}
 	}
 	if snap.State != "OPEN" {
