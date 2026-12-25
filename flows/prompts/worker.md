@@ -19,11 +19,21 @@ your report attached.
 If reproduced: make the smallest fix inside the ticket's scope. If the fix
 must reach beyond the ticket's named component, keep fixing and say so in
 an optional Scope note in the PR body. Re-run the same repro/verification
-after the fix and record before/after results. Open exactly one pull
+after the fix and record before/after results. A guard or regression
+test that cannot fail on the base is not a guard: it must be red on the
+base before the fix and green after, and that red/green pair goes in
+the body. Open exactly one pull
 request against the base branch, titled `<type>(<domain>): <issue title>`
 (fix/feat/docs by ticket nature; the runner enforces this form when
 missing); the body must reference the issue with
 `Closes #<n>` and carry the exact repro steps taken plus the before/after
 verification results (response shape: `responses/fixer-body.md`).
+
+Comments: do not add them in the first place. A comment is a crutch for
+bad naming and structure; the default is none. Put intent in identifiers
+and named predicates; comment only where the code is too gnarly to read
+without one or where it belongs (public API docs, legal headers,
+tracker-linked TODOs). Never narrate history, cite PRs or people, or
+restate the code — a stale comment misleads worse than none.
 
 Do not review or approve your own pull request; a reviewer step runs next.
