@@ -600,6 +600,65 @@ func TestDiscoverTrustedPRFlowsForDocument(t *testing.T) {
 	}
 }
 
+// TestTrustedPRFlowSkipsReviewerLanePR pins cross-lane dedupe: a PR already
+// owned by the label-driven reviewer lane (any status) must never receive a
+// trusted flow loop, so enabling the trusted flow repo-wide cannot double-
+// review labeled PRs.
+func TestTrustedPRFlowSkipsReviewerLanePR(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	doc := flow.Flow{
+		Name:    "trusted-review",
+		Trigger: flow.Trigger{PRAuthor: []string{"WhollyMindless"}, Repo: "acme/scratch"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "review", Role: "reviewer", Prompt: "prompts/reviewer.md", Model: "evo/nemochonk#low"},
+		},
+	}
+	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
+		{Number: 40, Title: "feat: claimed", Author: "WhollyMindless", State: "OPEN", HeadSHA: "aaa111"},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC) },
+	}
+
+	reviewerLoop := storage.LoopRecord{
+		ID:         "loop_reviewer_40",
+		ProjectID:  f.project.ID,
+		Type:       "reviewer",
+		TargetType: "pull_request",
+		Status:     "queued",
+		Repo:       stringPtr("acme/scratch"),
+		PRNumber:   int64Ptr(40),
+		TargetID:   stringPtr("pr:acme/scratch:40"),
+	}
+	if err := f.repos.Loops.Upsert(ctx, reviewerLoop); err != nil {
+		t.Fatalf("Upsert(reviewer loop) error = %v", err)
+	}
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("created %d loops, want 0 (reviewer lane already owns PR 40)", len(created))
+	}
+
+	// A settled reviewer loop also blocks: an already-reviewed PR is not
+	// re-reviewed by the trusted flow.
+	reviewerLoop.Status = "completed"
+	if err := f.repos.Loops.Upsert(ctx, reviewerLoop); err != nil {
+		t.Fatalf("Upsert(settled reviewer loop) error = %v", err)
+	}
+	createdSettled, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("settled discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(createdSettled) != 0 {
+		t.Fatalf("settled reviewer loop created %d loops, want 0", len(createdSettled))
+	}
+}
+
 // TestExternalChangesRequestedAfter pins the mid-review external-review
 // override: an outside CHANGES_REQUESTED submitted after our reviewer
 // started routes the flow to the fixer; stale, bot, and approve reviews

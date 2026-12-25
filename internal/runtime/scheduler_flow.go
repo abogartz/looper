@@ -889,10 +889,14 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 	}
 	existingByTarget := map[string][]storage.LoopRecord{}
 	for _, loop := range loops {
-		if loop.Type == string(domain.LoopTypeFlow) {
-			target := derefString(loop.TargetID)
-			existingByTarget[target] = append(existingByTarget[target], loop)
+		// Cross-lane dedupe: the trusted flow must not double-review a PR
+		// another lane already owns (e.g. a label-driven reviewer loop).
+		// Flow loops keep their head-SHA re-review semantics below.
+		target := derefString(loop.TargetID)
+		if target == "" && loop.PRNumber != nil && *loop.PRNumber > 0 {
+			target = fmt.Sprintf("pr:%s:%d", derefString(loop.Repo), *loop.PRNumber)
 		}
+		existingByTarget[target] = append(existingByTarget[target], loop)
 	}
 	nowISO := flowNowISO(input)
 	var issueViewer flowIssueViewer
@@ -973,6 +977,12 @@ func trustedPRSeverity(ctx context.Context, viewer flowIssueViewer, cwd, repo st
 
 func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
 	for _, loop := range existing {
+		if loop.Type != string(domain.LoopTypeFlow) {
+			// Another lane (e.g. label-driven reviewer discovery) already
+			// owns this PR at any status; the trusted flow never
+			// double-reviews it. Retry/cancel stays a human action.
+			return true
+		}
 		if flowLoopActive(loop.Status) {
 			return true
 		}
