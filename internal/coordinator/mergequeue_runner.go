@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nexu-io/looper/internal/config"
@@ -60,13 +61,38 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		return err
 	}
 	items := make([]mergeQueueItem, 0, len(prs))
+	// Detail fetches are one gh subprocess per PR; run them concurrently
+	// (same semaphore shape as the dashboard merge-queue endpoint). The
+	// tick's duration dominated the coordinator lane: ~20 sequential gh
+	// calls at ~2s each turned a 30s poll interval into a ~90s sweep.
+	var (
+		wg       sync.WaitGroup
+		sem      = make(chan struct{}, 6)
+		mu       sync.Mutex
+		firstErr error
+	)
 	for _, s := range prs {
-		detail, err := r.github.ViewPullRequest(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: s.Number, CWD: cwd})
-		if err != nil {
-			return err
-		}
-		marker, _ := findMergeQueueMarker(detail.IssueComments)
-		items = append(items, mergeQueueItem{detail: detail, marker: marker})
+		wg.Add(1)
+		go func(s githubinfra.PullRequestSummary) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			detail, err := r.github.ViewPullRequest(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: s.Number, CWD: cwd})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				return
+			}
+			marker, _ := findMergeQueueMarker(detail.IssueComments)
+			items = append(items, mergeQueueItem{detail: detail, marker: marker})
+		}(s)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].detail.Number < items[j].detail.Number })
 	// Serial: advance the oldest in-flight PR (settling first — no merge may
@@ -121,6 +147,10 @@ func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo,
 	if err != nil {
 		return err
 	}
+	// Same concurrency shape as the sweep's detail fetch: one gh call per
+	// eligible PR, in parallel. Labeling and logging are independent per PR.
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
 	for _, s := range prs {
 		if s.IsDraft || s.HasConflicts || !latestReviewApproved(s.Reviews) {
 			continue
@@ -128,35 +158,42 @@ func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo,
 		if hasLabel(s.Labels, label) {
 			continue
 		}
-		checks, err := r.github.ListPullRequestCheckRuns(ctx, githubinfra.PullRequestCheckRunsInput{Repo: repo, Ref: s.HeadSHA, CWD: cwd})
-		if err != nil {
-			r.logMergeQueue("label check failed", repo, s.Number, err)
-			continue
-		}
-		runs := make([]mergequeue.CheckRun, 0, len(checks.CheckRuns))
-		for _, c := range checks.CheckRuns {
-			runs = append(runs, mergequeue.CheckRun{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion})
-		}
-		status := mergequeue.CheckStatus(runs, mqCfg.RequiredChecks)
-		if status == "pending" {
-			continue
-		}
-		if err := r.github.AddPullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: s.Number, Labels: []string{label}, CWD: cwd}); err != nil {
-			r.logMergeQueue("label failed", repo, s.Number, err)
-			continue
-		}
-		if r.logger != nil {
-			reason := "approved and checks green"
-			if status == "red" {
-				// A flaky red on an approved PR is the queue's rerun
-				// job, not a reason to skip: an approved-but-unlabeled
-				// red PR had no actor to rerun it (#835/#833 sat 21-35h
-				// with a red test-windows and approvals on their heads).
-				reason = "approved, checks red — queue reruns"
+		wg.Add(1)
+		go func(s githubinfra.PullRequestSummary) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			checks, err := r.github.ListPullRequestCheckRuns(ctx, githubinfra.PullRequestCheckRunsInput{Repo: repo, Ref: s.HeadSHA, CWD: cwd})
+			if err != nil {
+				r.logMergeQueue("label check failed", repo, s.Number, err)
+				return
 			}
-			r.logger.Info("merge queue action", map[string]any{"pr": s.Number, "action": "label", "reason": reason})
-		}
+			runs := make([]mergequeue.CheckRun, 0, len(checks.CheckRuns))
+			for _, c := range checks.CheckRuns {
+				runs = append(runs, mergequeue.CheckRun{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion})
+			}
+			status := mergequeue.CheckStatus(runs, mqCfg.RequiredChecks)
+			if status == "pending" {
+				return
+			}
+			if err := r.github.AddPullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: s.Number, Labels: []string{label}, CWD: cwd}); err != nil {
+				r.logMergeQueue("label failed", repo, s.Number, err)
+				return
+			}
+			if r.logger != nil {
+				reason := "approved and checks green"
+				if status == "red" {
+					// A flaky red on an approved PR is the queue's rerun
+					// job, not a reason to skip: an approved-but-unlabeled
+					// red PR had no actor to rerun it (#835/#833 sat 21-35h
+					// with a red test-windows and approvals on their heads).
+					reason = "approved, checks red — queue reruns"
+				}
+				r.logger.Info("merge queue action", map[string]any{"pr": s.Number, "action": "label", "reason": reason})
+			}
+		}(s)
 	}
+	wg.Wait()
 	return nil
 }
 
