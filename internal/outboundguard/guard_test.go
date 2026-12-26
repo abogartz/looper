@@ -177,3 +177,23 @@ func TestValidatePullRequestAllowsCallerHeadBranchOnly(t *testing.T) {
 		t.Error("ValidatePullRequest with non-matching head branch error = nil, want high-entropy rejection")
 	}
 }
+
+// TestValidatePullRequestAllowsIssueURLInBody pins the structural false
+// positive behind the #861 implement-step rejection: buildPullRequestBody
+// always emits an Issue URL line for issue-targeted runs, and the repo path
+// plus issue number clears the entropy floor on its own
+// (com/abogartz/opencode-self-improvement/issues/861 = 4.31 >= 4.25) even
+// though the URL carries no secret. The credential-URL checks still run on
+// the full text before scheme-marked links are stripped from the entropy
+// scan.
+func TestValidatePullRequestAllowsIssueURLInBody(t *testing.T) {
+	t.Parallel()
+	body := "## Summary\n- Gate npm publish on the main ci conclusion\n\n" +
+		"Issue: abogartz/opencode-self-improvement#861\n\n" +
+		"Issue URL: https://github.com/abogartz/opencode-self-improvement/issues/861\n\n" +
+		"Closes abogartz/opencode-self-improvement#861"
+	err := ValidatePullRequest("ci(release): gate npm publish on the main ci conclusion", body, "looper/861-gate-npm-publish-on-the-bcb4c3c56e1e14c0")
+	if err != nil {
+		t.Fatalf("ValidatePullRequest() error = %v, want issue URL allowed", err)
+	}
+}

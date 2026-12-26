@@ -30,7 +30,15 @@ var (
 	// user:password@ or password-only :password@ in URL userinfo.
 	credentialURLRE = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^/@\s:]*:[^/@\s]+@`)
 	// High-confidence query credential params only (not short aliases like pass/pwd).
-	credentialQueryRE      = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s]*[?&](?:[^=&\s]*_)?(?:password|secret|client[_-]?secret|api[_-]?key|access[_-]?token|private[_-]?key)=[^\s&"'<>]+`)
+	credentialQueryRE = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s]*[?&](?:[^=&\s]*_)?(?:password|secret|client[_-]?secret|api[_-]?key|access[_-]?token|private[_-]?key)=[^\s&"'<>]+`)
+	// Scheme-marked public link. After credentialURLRE/credentialQueryRE have
+	// run, a remaining http(s) URL is a public reference (issue/PR/commit
+	// links): its path cannot be credential-shaped without tripping those
+	// checks, and long repo paths clear the entropy floor on repo-name length
+	// and issue-number digits alone — every issue-targeted PR body carries
+	// one. Stripped from the entropy scan only; the credential checks above
+	// already saw the full text.
+	publicHTTPURLRE        = regexp.MustCompile(`https?://[^\s<>"')\]}]+`)
 	privateKeyRE           = regexp.MustCompile(`(?i)-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----`)
 	highEntropyCandidateRE = regexp.MustCompile(`[A-Za-z0-9_+/=-]{24,}`)
 	gitObjectIDRE          = regexp.MustCompile(`(?i)^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
@@ -126,7 +134,7 @@ func unsafeText(text string, highEntropyExemptions []string) string {
 	if environmentAssignments >= environmentAssignmentLimit {
 		return "contains an environment-dump-shaped block"
 	}
-	entropyText := text
+	entropyText := publicHTTPURLRE.ReplaceAllString(text, " ")
 	for _, exemption := range highEntropyExemptions {
 		if exemption != "" {
 			entropyText = strings.ReplaceAll(entropyText, exemption, "")
