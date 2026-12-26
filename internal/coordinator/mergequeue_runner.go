@@ -74,6 +74,12 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		return err
 	}
 	dec := mergequeue.Classify(snap, target.marker, mqCfg, r.now().UTC())
+	// Actions log one line each: silent successes made queue stalls
+	// impossible to distinguish from queue progress (#842's merge was
+	// invisible in the log for hours).
+	if r.logger != nil && dec.Action != mergequeue.ActionNone && dec.Action != mergequeue.ActionWait {
+		r.logger.Info("merge queue action", map[string]any{"pr": target.detail.Number, "action": string(dec.Action), "reason": dec.Reason, "items": len(items)})
+	}
 	switch dec.Action {
 	case mergequeue.ActionUpdateBranch:
 		return r.mergeQueueUpdateBranch(ctx, projectID, repo, cwd, cfg, *target, dec)
