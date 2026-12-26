@@ -1276,7 +1276,7 @@ func (s *stubCoordinatorGitHub) ListOpenIssues(context.Context, githubinfra.List
 func (s *stubCoordinatorGitHub) ListOpenPullRequests(context.Context, githubinfra.ListOpenPullRequestsInput) ([]githubinfra.PullRequestSummary, error) {
 	result := make([]githubinfra.PullRequestSummary, 0, len(s.pullRequests))
 	for _, detail := range s.pullRequests {
-		result = append(result, githubinfra.PullRequestSummary{Number: detail.Number, State: detail.State, Labels: append([]string(nil), detail.Labels...), Author: detail.Author, ReviewRequests: append([]string(nil), detail.ReviewRequests...), ReviewRequestUsers: append([]githubinfra.GitHubUser(nil), detail.ReviewRequestUsers...), IsDraft: detail.IsDraft})
+		result = append(result, githubinfra.PullRequestSummary{Number: detail.Number, State: detail.State, Labels: append([]string(nil), detail.Labels...), Author: detail.Author, ReviewRequests: append([]string(nil), detail.ReviewRequests...), ReviewRequestUsers: append([]githubinfra.GitHubUser(nil), detail.ReviewRequestUsers...), IsDraft: detail.IsDraft, ReviewDecision: detail.ReviewDecision, HasConflicts: detail.HasConflicts, HeadSHA: detail.HeadSHA})
 	}
 	return result, nil
 }

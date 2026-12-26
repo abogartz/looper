@@ -273,6 +273,58 @@ func TestWakeFixerForKickbackIdempotent(t *testing.T) {
 	}
 }
 
+// An approved, conflict-free, non-draft PR with green checks gets the queue
+// label automatically: the reviewer lane stops at approval and nothing
+// connected approval to the queue before this pass.
+func TestMergeQueueLabelsApprovedGreenPRs(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	head := "7a65e655b2dbc34d1818f77d337b9cdeb05dd9b9"
+	fixture.github.pullRequests[50] = githubinfra.PullRequestDetail{
+		Number: 50, State: "OPEN", HeadSHA: head,
+		Labels: []string{"looper:ready"}, ReviewDecision: "APPROVED",
+	}
+	fixture.github.prCheckRuns[head] = githubinfra.PullRequestCheckRuns{
+		CheckRuns: []githubinfra.PullRequestCheckRun{{Name: "ci", Status: "completed", Conclusion: "success"}},
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.addedPRLabels) != 1 || fixture.github.addedPRLabels[0].PRNumber != 50 || len(fixture.github.addedPRLabels[0].Labels) != 1 || fixture.github.addedPRLabels[0].Labels[0] != "looper:merge" {
+		t.Fatalf("addedPRLabels = %+v, want one looper:merge on 50", fixture.github.addedPRLabels)
+	}
+}
+
+// Drafts, conflicts, non-approved reviews, red checks, and already-labeled
+// PRs must not be labeled.
+func TestMergeQueueLabelingSkipsIneligiblePRs(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	greenHead := "8b76f766c3ecd45e2929088e448cdeef16eea1c0"
+	redHead := "9c870877d4fde56f3a3a199f559def027ffcb1d1"
+	fixture.github.pullRequests[51] = githubinfra.PullRequestDetail{Number: 51, State: "OPEN", HeadSHA: greenHead, IsDraft: true, ReviewDecision: "APPROVED"}
+	fixture.github.pullRequests[52] = githubinfra.PullRequestDetail{Number: 52, State: "OPEN", HeadSHA: greenHead, HasConflicts: true, ReviewDecision: "APPROVED"}
+	fixture.github.pullRequests[53] = githubinfra.PullRequestDetail{Number: 53, State: "OPEN", HeadSHA: greenHead, ReviewDecision: "REVIEW_REQUIRED"}
+	fixture.github.pullRequests[54] = githubinfra.PullRequestDetail{Number: 54, State: "OPEN", HeadSHA: redHead, ReviewDecision: "APPROVED"}
+	fixture.github.pullRequests[55] = githubinfra.PullRequestDetail{Number: 55, State: "OPEN", HeadSHA: greenHead, Labels: []string{"looper:merge"}, ReviewDecision: "APPROVED"}
+	fixture.github.prCheckRuns[greenHead] = githubinfra.PullRequestCheckRuns{
+		CheckRuns: []githubinfra.PullRequestCheckRun{{Name: "ci", Status: "completed", Conclusion: "success"}},
+	}
+	fixture.github.prCheckRuns[redHead] = githubinfra.PullRequestCheckRuns{
+		CheckRuns: []githubinfra.PullRequestCheckRun{{Name: "ci", Status: "completed", Conclusion: "failure"}},
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.addedPRLabels) != 0 {
+		t.Fatalf("addedPRLabels = %+v, want none (all ineligible)", fixture.github.addedPRLabels)
+	}
+}
+
 func TestMergeQueueMergeDismissesOwnKickback(t *testing.T) {
 	t.Parallel()
 	fixture := newCoordinatorFixture(t)

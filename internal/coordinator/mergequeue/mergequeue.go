@@ -207,6 +207,14 @@ func baseMarker(snap PRSnapshot, prior *Marker, phase Phase) Marker {
 	return m
 }
 
+// ChecksGreen reports whether the required checks (every check run when none
+// are named) are completed and passing. The coordinator's eligibility sweep
+// uses this to decide whether an approved PR deserves the queue label; the
+// merge decision itself stays with Classify.
+func ChecksGreen(runs []CheckRun, required []string) bool {
+	return checkStatus(runs, required) == "green"
+}
+
 // checkStatus returns "red", "green", or "pending" over the required checks.
 // Empty RequiredChecks means every check run on the head counts.
 func checkStatus(runs []CheckRun, required []string) string {

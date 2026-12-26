@@ -49,6 +49,12 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 	}
 	mqCfg := mergequeue.Config{Label: label, Strategy: strategy, RequiredChecks: cfg.RequiredChecks, MaxReruns: cfg.MaxReruns}
 
+	// Labeling pass first: a PR labeled here is visible to the list below
+	// and can enter this same sweep.
+	if err := r.labelEligiblePullRequests(ctx, projectID, repo, cwd, cfg, label, mqCfg); err != nil {
+		return err
+	}
+
 	prs, err := r.github.ListLabeledPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: cwd, Label: label, Limit: 50})
 	if err != nil {
 		return err
@@ -97,6 +103,61 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		return r.mergeQueueKickback(ctx, projectID, repo, cwd, cfg, *target, snap, dec)
 	}
 	return nil
+}
+
+// labelEligiblePullRequests adds the queue label to open PRs that are
+// approved, conflict-free, non-draft, and green on the required checks.
+// The reviewer lane stops at approval; before this pass nothing connected
+// approval to the queue, so eligible PRs waited for a human labeler. The
+// authority is GitHub's own PR state (reviewDecision + check runs), not any
+// agent output. Labeling is idempotent — the label check skips labeled PRs —
+// and a failed label logs and leaves the PR for the next sweep.
+func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, label string, mqCfg mergequeue.Config) error {
+	prs, err := r.github.ListOpenPullRequests(ctx, githubinfra.ListOpenPullRequestsInput{Repo: repo, CWD: cwd, Limit: 100})
+	if err != nil {
+		return err
+	}
+	bctx, err := r.mergeQueueNotifyContext(ctx, projectID, cfg.NotifyIdentity)
+	if err != nil {
+		return err
+	}
+	for _, s := range prs {
+		if s.IsDraft || s.HasConflicts || !strings.EqualFold(strings.TrimSpace(s.ReviewDecision), "APPROVED") {
+			continue
+		}
+		if hasLabel(s.Labels, label) {
+			continue
+		}
+		checks, err := r.github.ListPullRequestCheckRuns(ctx, githubinfra.PullRequestCheckRunsInput{Repo: repo, Ref: s.HeadSHA, CWD: cwd})
+		if err != nil {
+			r.logMergeQueue("label check failed", repo, s.Number, err)
+			continue
+		}
+		runs := make([]mergequeue.CheckRun, 0, len(checks.CheckRuns))
+		for _, c := range checks.CheckRuns {
+			runs = append(runs, mergequeue.CheckRun{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion})
+		}
+		if !mergequeue.ChecksGreen(runs, mqCfg.RequiredChecks) {
+			continue
+		}
+		if err := r.github.AddPullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: s.Number, Labels: []string{label}, CWD: cwd}); err != nil {
+			r.logMergeQueue("label failed", repo, s.Number, err)
+			continue
+		}
+		if r.logger != nil {
+			r.logger.Info("merge queue action", map[string]any{"pr": s.Number, "action": "label", "reason": "approved and checks green"})
+		}
+	}
+	return nil
+}
+
+func hasLabel(labels []string, label string) bool {
+	for _, l := range labels {
+		if strings.EqualFold(strings.TrimSpace(l), label) {
+			return true
+		}
+	}
+	return false
 }
 
 // pickMergeQueueTarget chooses the single PR the sweep advances. Serial
