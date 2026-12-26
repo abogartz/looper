@@ -401,6 +401,7 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 	}
 	cutoff := settlingAt.UTC().Format(time.RFC3339)
 	pending, failed := false, ""
+	failedRunID := int64(0)
 	haveCI, haveRelease, haveFanout := false, false, false
 	for _, run := range runs {
 		if run.CreatedAt < cutoff {
@@ -420,6 +421,7 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 		}
 		if !mergeQueueSuccess(run.Conclusion) && failed == "" {
 			failed = fmt.Sprintf("%s run concluded %s", run.Name, run.Conclusion)
+			failedRunID = run.ID
 		}
 	}
 	halt := func(reason string) error {
@@ -437,6 +439,41 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 		return r.persistMergeQueueMarker(rctx, repo, item.detail, halted)
 	}
 	if failed != "" {
+		// A PR whose head carried latest main and passed CI stays
+		// passable after merging: the merge tree is the tested tree, so
+		// a red post-merge run is usually a flake on the same content.
+		// Rerun the failed jobs on main before giving up (PR 795: a
+		// 10s-timeout test failure halted the serial queue for 35 min).
+		if failedRunID != 0 && marker.Reruns < cfg.MaxReruns {
+			bctx, err := hostingidentity.Rebind(ctx, *r.config, projectID, cfg.MergeIdentity)
+			if err != nil {
+				return err
+			}
+			if err := r.github.RerunWorkflowRun(bctx, githubinfra.RerunWorkflowRunInput{Repo: repo, RunID: failedRunID, CWD: cwd}); err != nil {
+				r.logMergeQueue("settle rerun failed", repo, item.detail.Number, err)
+				return nil
+			}
+			rerunMarker := *marker
+			rerunMarker.Reruns = marker.Reruns + 1
+			return r.persistMergeQueueMarker(bctx, repo, item.detail, rerunMarker)
+		}
+		if r.now().UTC().After(settlingAt.Add(settleTimeout)) {
+			// Bounded: red past the rerun budget and the settle timeout.
+			// Drop instead of holding the serial gate forever — a stalled
+			// queue blocks every PR behind it.
+			return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, item, mergequeue.Decision{
+				Action: mergequeue.ActionDrop,
+				Reason: failed + fmt.Sprintf(" after %d reruns and the settle timeout", marker.Reruns),
+				NextMarker: mergequeue.Marker{
+					PRNumber:   item.detail.Number,
+					HeadSHA:    marker.HeadSHA,
+					Phase:      mergequeue.PhaseDropped,
+					SettlingAt: marker.SettlingAt,
+					Reruns:     marker.Reruns,
+					Reason:     failed,
+				},
+			})
+		}
 		return halt(failed)
 	}
 	if pending || !haveCI || !haveRelease || !haveFanout {

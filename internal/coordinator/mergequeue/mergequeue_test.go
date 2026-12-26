@@ -127,3 +127,21 @@ func TestParseMarkerBodyAcceptsInlineAndLegacyFormats(t *testing.T) {
 		t.Fatal("ParseMarkerBody accepted a non-JSON payload")
 	}
 }
+
+// The settle rerun budget is per-phase: the merge transition resets the
+// checking phase's rerun count so a PR that spent retries pre-merge still
+// gets the full rerun budget for a flaky post-merge pipeline.
+func TestClassifyMergeResetsRerunBudget(t *testing.T) {
+	t.Parallel()
+	cfg := Config{MaxReruns: 2, RequiredChecks: []string{"lint", "test"}}
+	now := time.Date(2026, time.May, 14, 12, 0, 0, 0, time.UTC)
+	snap := openSnapshot("a")
+	snap.CheckRuns = greenRuns()
+	dec := Classify(snap, &Marker{PRNumber: 1, Phase: PhaseChecking, HeadSHA: "a", Reruns: 2}, cfg, now)
+	if dec.Action != ActionMerge {
+		t.Fatalf("action = %v, want merge", dec.Action)
+	}
+	if dec.NextMarker.Reruns != 0 {
+		t.Fatalf("merge marker keeps reruns = %d, want 0 (settle budget is per-phase)", dec.NextMarker.Reruns)
+	}
+}

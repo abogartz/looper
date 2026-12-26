@@ -1259,6 +1259,8 @@ type stubCoordinatorGitHub struct {
 	prDetails                map[int64]githubinfra.PullRequestDetail
 	failPRDetails            map[int64][]error
 	prCheckRuns              map[string]githubinfra.PullRequestCheckRuns
+	workflowRuns             []githubinfra.WorkflowRunInfo
+	rerunCalls               []githubinfra.RerunWorkflowRunInput
 	failPRCheckRuns          map[string]error
 	branchProtection         map[string]githubinfra.BranchProtection
 	failBranchProtection     map[string]error
@@ -1463,9 +1465,10 @@ func (s *stubCoordinatorGitHub) MergePullRequest(_ context.Context, _ githubinfr
 	return nil
 }
 func (s *stubCoordinatorGitHub) ListWorkflowRuns(_ context.Context, _ githubinfra.ListWorkflowRunsInput) ([]githubinfra.WorkflowRunInfo, error) {
-	return nil, nil
+	return s.workflowRuns, nil
 }
-func (s *stubCoordinatorGitHub) RerunWorkflowRun(_ context.Context, _ githubinfra.RerunWorkflowRunInput) error {
+func (s *stubCoordinatorGitHub) RerunWorkflowRun(_ context.Context, input githubinfra.RerunWorkflowRunInput) error {
+	s.rerunCalls = append(s.rerunCalls, input)
 	return nil
 }
 func (s *stubCoordinatorGitHub) SubmitReview(_ context.Context, input githubinfra.SubmitReviewInput) error {

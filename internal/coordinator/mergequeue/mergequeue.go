@@ -209,7 +209,10 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 			}
 			return Decision{Action: ActionDrop, Reason: "checks red after reruns", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
 		case "green":
-			return Decision{Action: ActionMerge, Reason: "checks green", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseSettling, HeadSHA: snap.HeadSHA, Reruns: reruns, SettlingAt: now.UTC().Format(time.RFC3339)}}
+			// Reruns are per-phase: the settle budget counts reruns of
+			// main's post-merge pipeline, not the PR's check reruns, so
+			// the merge transition resets the count.
+			return Decision{Action: ActionMerge, Reason: "checks green", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseSettling, HeadSHA: snap.HeadSHA, Reruns: 0, SettlingAt: now.UTC().Format(time.RFC3339)}}
 		default:
 			return Decision{Action: ActionWait, Reason: "checks pending", NextMarker: baseMarker(snap, prior, PhaseChecking)}
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nexu-io/looper/internal/config"
 	"github.com/nexu-io/looper/internal/coordinator/mergequeue"
@@ -395,5 +396,73 @@ func TestMergeQueueMergeDismissesOwnKickback(t *testing.T) {
 	}
 	if len(fixture.github.submittedReviews) != 1 || fixture.github.submittedReviews[0].Event != "APPROVE" {
 		t.Fatalf("submitted = %+v, want the owner-session APPROVE after dismissal", fixture.github.submittedReviews)
+	}
+}
+
+// Live bug: PR 795 merged, the post-merge CI on main failed on a flaky
+// 10s-timeout test, and the serial queue re-halted on it every sweep for
+// 35 minutes — 16 queued PRs blocked, nothing in flight. A PR whose head
+// carried latest main and passed CI stays passable after merging (the
+// merge tree is the tested tree), so a red post-merge run must rerun the
+// failed jobs before giving up.
+func TestMergeQueueSettleRerunsFailedMainRun(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	cfg := mergeQueueTestConfig()
+	fixture.github.workflowRuns = []githubinfra.WorkflowRunInfo{
+		{ID: 51, Name: "ci", Status: "completed", Conclusion: "failure", CreatedAt: "2026-05-14T11:58:00Z"},
+	}
+	item := mergeQueueItem{
+		detail: githubinfra.PullRequestDetail{Number: 795, HeadSHA: "merged-tree"},
+		marker: &mergequeue.Marker{PRNumber: 795, Phase: mergequeue.PhaseSettling, HeadSHA: "merged-tree", Reruns: 0, SettlingAt: "2026-05-14T11:57:00Z"},
+	}
+	if err := fixture.runner.mergeQueueSettle(context.Background(), fixture.projectID, "acme/looper", t.TempDir(), cfg, item, 20*time.Minute); err != nil {
+		t.Fatalf("mergeQueueSettle() error = %v", err)
+	}
+	if len(fixture.github.rerunCalls) != 1 || fixture.github.rerunCalls[0].RunID != 51 {
+		t.Fatalf("rerunCalls = %+v, want one rerun of run 51", fixture.github.rerunCalls)
+	}
+	if len(fixture.github.removedPRLabels) != 0 {
+		t.Fatalf("rerun path removed labels: %+v", fixture.github.removedPRLabels)
+	}
+	if len(fixture.github.createdBodies) != 1 {
+		t.Fatalf("created %d comments, want 1 marker (no halt comment on the rerun path)", len(fixture.github.createdBodies))
+	}
+	marker, ok := mergequeue.ParseMarkerBody(fixture.github.createdBodies[0])
+	if !ok || marker.Phase != mergequeue.PhaseSettling || marker.Reruns != 1 {
+		t.Fatalf("marker = %+v ok=%v, want settling with reruns=1", marker, ok)
+	}
+}
+
+// Past the rerun budget and the settle timeout, a red post-merge pipeline
+// must drop (label off, serial gate released) instead of holding every
+// queued PR behind it forever.
+func TestMergeQueueSettleDropsAfterRerunsAndTimeout(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	cfg := mergeQueueTestConfig() // MaxReruns 2, SettleTimeout 20m
+	fixture.github.workflowRuns = []githubinfra.WorkflowRunInfo{
+		{ID: 51, Name: "ci", Status: "completed", Conclusion: "failure", CreatedAt: "2026-05-14T11:35:00Z"},
+	}
+	item := mergeQueueItem{
+		detail: githubinfra.PullRequestDetail{Number: 795, HeadSHA: "merged-tree"},
+		marker: &mergequeue.Marker{PRNumber: 795, Phase: mergequeue.PhaseSettling, HeadSHA: "merged-tree", Reruns: 2, SettlingAt: "2026-05-14T11:30:00Z"},
+	}
+	// fixture now = 12:00 UTC; 11:30 + 20m = 11:50 is past.
+	if err := fixture.runner.mergeQueueSettle(context.Background(), fixture.projectID, "acme/looper", t.TempDir(), cfg, item, 20*time.Minute); err != nil {
+		t.Fatalf("mergeQueueSettle() error = %v", err)
+	}
+	if len(fixture.github.rerunCalls) != 0 {
+		t.Fatalf("rerunCalls = %+v, want none (budget spent)", fixture.github.rerunCalls)
+	}
+	if len(fixture.github.removedPRLabels) != 1 {
+		t.Fatalf("removedPRLabels = %+v, want the label removed", fixture.github.removedPRLabels)
+	}
+	if len(fixture.github.createdBodies) != 2 {
+		t.Fatalf("created %d comments, want 2 (drop comment + dropped marker)", len(fixture.github.createdBodies))
+	}
+	marker, ok := mergequeue.ParseMarkerBody(fixture.github.createdBodies[1])
+	if !ok || marker.Phase != mergequeue.PhaseDropped {
+		t.Fatalf("marker = %+v ok=%v, want dropped", marker, ok)
 	}
 }
