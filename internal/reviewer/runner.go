@@ -518,6 +518,7 @@ type DiscoveryPolicy struct {
 	EnableSelfReview          bool
 	Labels                    []string
 	LabelMode                 config.LabelMode
+	ExcludeLabels             []string
 	IncludeSpecReviewingLabel bool
 	SpecReviewingLabel        string
 	MatchAnyTrigger           bool
@@ -903,6 +904,28 @@ func New(options Options) *Runner {
 	}
 }
 
+// reviewLaneHeld reports whether the reviewer lane must skip a PR: the
+// explicit hold labels, or any configured exclusion label. Merge-bound PRs
+// (the merge queue's label) are gated by CI plus the queue's own approval;
+// re-reviewing them after every update-branch push wastes the serial lane.
+func (r *Runner) reviewLaneHeld(policy DiscoveryPolicy, labels []string) bool {
+	if domain.IsAutoLaneHeld(domain.LoopTypeReviewer, labels) {
+		return true
+	}
+	for _, excl := range policy.ExcludeLabels {
+		excl = strings.TrimSpace(excl)
+		if excl == "" {
+			continue
+		}
+		for _, l := range labels {
+			if strings.EqualFold(strings.TrimSpace(l), excl) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (r *Runner) DiscoverPullRequests(ctx context.Context, input DiscoveryInput) (DiscoveryResult, error) {
 	bound, bindErr := hostingidentity.Bind(ctx, r.customInstructions, input.ProjectID, "reviewer")
 	if bindErr != nil {
@@ -976,7 +999,7 @@ func (r *Runner) DiscoverPullRequests(ctx context.Context, input DiscoveryInput)
 	}
 	for _, pr := range openPRs {
 		pr = resolveAuthor(pr)
-		if domain.IsAutoLaneHeld(domain.LoopTypeReviewer, pr.Labels) {
+		if r.reviewLaneHeld(policy, pr.Labels) {
 			result.Skipped++
 			continue
 		}
@@ -1001,7 +1024,7 @@ func (r *Runner) DiscoverPullRequests(ctx context.Context, input DiscoveryInput)
 	}
 	for _, pr := range specPRs {
 		pr = resolveAuthor(pr)
-		if domain.IsAutoLaneHeld(domain.LoopTypeReviewer, pr.Labels) {
+		if r.reviewLaneHeld(policy, pr.Labels) {
 			result.Skipped++
 			continue
 		}
@@ -1049,7 +1072,7 @@ func (r *Runner) DiscoverPullRequests(ctx context.Context, input DiscoveryInput)
 			result.Skipped++
 			continue
 		}
-		if !isManualReviewerLoop(loop) && domain.IsAutoLaneHeld(domain.LoopTypeReviewer, detail.Labels) {
+		if !isManualReviewerLoop(loop) && r.reviewLaneHeld(policy, detail.Labels) {
 			result.Skipped++
 			continue
 		}
@@ -1113,7 +1136,7 @@ func (r *Runner) DiscoverPullRequest(ctx context.Context, input TargetedDiscover
 			if isManualReviewerLoop(loop) {
 				manualLoopSeen = true
 			}
-			if !isManualReviewerLoop(loop) && domain.IsAutoLaneHeld(domain.LoopTypeReviewer, detail.Labels) {
+			if !isManualReviewerLoop(loop) && r.reviewLaneHeld(policy, detail.Labels) {
 				result.Skipped++
 				continue
 			}
@@ -1131,7 +1154,7 @@ func (r *Runner) DiscoverPullRequest(ctx context.Context, input TargetedDiscover
 		return result, nil
 	}
 	pr := summaryFromDetail(detail)
-	if domain.IsAutoLaneHeld(domain.LoopTypeReviewer, pr.Labels) {
+	if r.reviewLaneHeld(policy, pr.Labels) {
 		result.Skipped++
 		return result, nil
 	}
@@ -1864,7 +1887,7 @@ func (r *Runner) discoveryPolicyForProject(projectID string) DiscoveryPolicy {
 	matchAnyTrigger := r.forgejoProject(projectID) && roles.Reviewer.Discovery.Triggers.RequireReviewRequest && len(prQueryLabels(labels)) > 0
 	// Validation rejects malformed intervals, so a parse error here means unset.
 	followUpInterval, _ := time.ParseDuration(strings.TrimSpace(roles.Reviewer.Discovery.FollowUpInterval))
-	return DiscoveryPolicy{AutoDiscovery: roles.Reviewer.Discovery.AutoDiscovery, IncludeDrafts: roles.Reviewer.Discovery.Triggers.IncludeDrafts, RequireReviewRequest: roles.Reviewer.Discovery.Triggers.RequireReviewRequest, EnableSelfReview: roles.Reviewer.Discovery.Triggers.EnableSelfReview, Labels: labels, LabelMode: roles.Reviewer.Discovery.Triggers.LabelMode, IncludeSpecReviewingLabel: roles.Reviewer.Discovery.SpecReview.IncludeReviewingLabel, SpecReviewingLabel: roles.Reviewer.Discovery.SpecReview.ReviewingLabel, MatchAnyTrigger: matchAnyTrigger, RoutedClaimPolicy: networkpolicy.ProjectPolicyForProject(*r.projectRoleConfig, projectID), FollowUpInterval: followUpInterval}
+	return DiscoveryPolicy{AutoDiscovery: roles.Reviewer.Discovery.AutoDiscovery, IncludeDrafts: roles.Reviewer.Discovery.Triggers.IncludeDrafts, RequireReviewRequest: roles.Reviewer.Discovery.Triggers.RequireReviewRequest, EnableSelfReview: roles.Reviewer.Discovery.Triggers.EnableSelfReview, Labels: labels, ExcludeLabels: append([]string(nil), roles.Reviewer.Discovery.Triggers.ExcludeLabels...), LabelMode: roles.Reviewer.Discovery.Triggers.LabelMode, IncludeSpecReviewingLabel: roles.Reviewer.Discovery.SpecReview.IncludeReviewingLabel, SpecReviewingLabel: roles.Reviewer.Discovery.SpecReview.ReviewingLabel, MatchAnyTrigger: matchAnyTrigger, RoutedClaimPolicy: networkpolicy.ProjectPolicyForProject(*r.projectRoleConfig, projectID), FollowUpInterval: followUpInterval}
 }
 
 // followUpSweepDue reports whether the follow-up sweep for project/repo should

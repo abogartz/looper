@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nexu-io/looper/internal/config"
 	"github.com/nexu-io/looper/internal/flow"
 	githubinfra "github.com/nexu-io/looper/internal/infra/github"
 	"github.com/nexu-io/looper/internal/storage"
@@ -712,5 +713,34 @@ func TestDeriveFlowStepOutcomeReviewerMapsGitHubEvents(t *testing.T) {
 		if got := deriveFlowStepOutcome(childWithEvent(tc.event), step, nil); got != tc.want {
 			t.Fatalf("deriveFlowStepOutcome(lastReviewEvent=%q) = %q, want %q", tc.event, got, tc.want)
 		}
+	}
+}
+
+func TestTrustedPRFlowSkipsMergeLabeledPR(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	doc := flow.Flow{
+		Name:    "trusted-review",
+		Trigger: flow.Trigger{PRAuthor: []string{"WhollyMindless"}, Repo: "acme/scratch"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "review", Role: "reviewer", Prompt: "prompts/reviewer.md", Model: "evo/nemochonk#low"},
+		},
+	}
+	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
+		{Number: 41, Title: "feat: merge-bound", Author: "WhollyMindless", State: "OPEN", HeadSHA: "bbb222", Labels: []string{"looper:merge"}},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC) },
+	}
+	input.Config = &config.Config{}
+	input.Config.Roles.Coordinator.MergeQueue.Label = "looper:merge"
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("created %d loops, want 0 (merge-bound PR 41)", len(created))
 	}
 }

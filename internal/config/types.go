@@ -511,6 +511,11 @@ type ReviewerRoleTriggersConfig struct {
 	EnableSelfReview     bool      `json:"enableSelfReview,omitempty"`
 	Labels               []string  `json:"labels"`
 	LabelMode            LabelMode `json:"labelMode"`
+	// ExcludeLabels skips discovery for PRs carrying any of these labels
+	// (e.g. the merge queue's label: merge-bound PRs are gated by CI plus
+	// the queue's own approval, and update-branch pushes must not trigger
+	// re-reviews).
+	ExcludeLabels []string `json:"excludeLabels,omitempty"`
 }
 
 type ReviewerSpecReviewConfig struct {
@@ -1058,6 +1063,7 @@ type PartialReviewerRoleTriggersConfig struct {
 	EnableSelfReview     *bool      `json:"enableSelfReview,omitempty"`
 	Labels               *[]string  `json:"labels,omitempty"`
 	LabelMode            *LabelMode `json:"labelMode,omitempty"`
+	ExcludeLabels        *[]string  `json:"excludeLabels,omitempty"`
 }
 
 type PartialReviewerSpecReviewConfig struct {

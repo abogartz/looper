@@ -3755,6 +3755,7 @@ func buildDefaultSchedulerHandlersWithOptions(cfg config.Config, configPath stri
 				RequireReviewRequest:      cfg.Roles.Reviewer.Discovery.Triggers.RequireReviewRequest,
 				EnableSelfReview:          cfg.Roles.Reviewer.Discovery.Triggers.EnableSelfReview,
 				Labels:                    append([]string(nil), cfg.Roles.Reviewer.Discovery.Triggers.Labels...),
+				ExcludeLabels:             append([]string(nil), cfg.Roles.Reviewer.Discovery.Triggers.ExcludeLabels...),
 				LabelMode:                 cfg.Roles.Reviewer.Discovery.Triggers.LabelMode,
 				IncludeSpecReviewingLabel: cfg.Roles.Reviewer.Discovery.SpecReview.IncludeReviewingLabel,
 				SpecReviewingLabel:        cfg.Roles.Reviewer.Discovery.SpecReview.ReviewingLabel,

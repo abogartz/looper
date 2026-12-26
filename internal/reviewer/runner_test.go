@@ -14726,3 +14726,17 @@ func TestOwnerApprovalChecksGreen(t *testing.T) {
 func (f *fakeGitHubGateway) ListPullRequestCheckRuns(context.Context, githubinfra.PullRequestCheckRunsInput) (githubinfra.PullRequestCheckRuns, error) {
 	return githubinfra.PullRequestCheckRuns{}, nil
 }
+
+func TestDiscoverPullRequestsSkipsExcludeLabel(t *testing.T) {
+	t.Parallel()
+	fixture := newRunnerFixture(t)
+	github := &fakeGitHubGateway{labels: []string{"looper:merge"}}
+	runner := New(Options{DB: fixture.coordinator.DB(), Repos: fixture.repos, GitHub: github, Git: &fakeGitGateway{}, AgentExecutor: &fakeAgentExecutor{}, Logger: fixture.logger, Now: fixture.now, DiscoveryPolicy: DiscoveryPolicy{AutoDiscovery: true, ExcludeLabels: []string{"looper:merge"}}})
+	result, err := runner.DiscoverPullRequests(context.Background(), DiscoveryInput{ProjectID: "project_1", Repo: "acme/looper"})
+	if err != nil {
+		t.Fatalf("DiscoverPullRequests() error = %v", err)
+	}
+	if len(result.QueueItems) != 0 || len(result.CreatedLoopIDs) != 0 || result.Skipped == 0 {
+		t.Fatalf("result = %#v, want exclude-labeled PR skipped", result)
+	}
+}

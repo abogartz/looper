@@ -914,6 +914,11 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 		if _, ok := trusted[strings.ToLower(strings.TrimSpace(pr.Author))]; !ok {
 			continue
 		}
+		// Merge-bound PRs are gated by the merge queue's CI+approval path;
+		// re-reviewing them after every update-branch push wastes the lane.
+		if hasMergeQueueLabel(input.Config, pr.Labels) {
+			continue
+		}
 		targetID := fmt.Sprintf("pr:%s:%d", repo, pr.Number)
 		head := strings.TrimSpace(pr.HeadSHA)
 		if trustedPRFlowExists(existingByTarget[targetID], head) {
@@ -928,6 +933,26 @@ func discoverTrustedPRFlowsForDocument(ctx context.Context, input defaultSchedul
 		existingByTarget[targetID] = append(existingByTarget[targetID], record)
 	}
 	return created, nil
+}
+
+// hasMergeQueueLabel reports whether a PR carries the coordinator's merge
+// queue label — the trusted flow skips those (the queue gates them on CI
+// plus its own approval, and update-branch pushes must not trigger
+// re-reviews).
+func hasMergeQueueLabel(cfg *config.Config, labels []string) bool {
+	if cfg == nil {
+		return false
+	}
+	mergeLabel := strings.TrimSpace(cfg.Roles.Coordinator.MergeQueue.Label)
+	if mergeLabel == "" {
+		return false
+	}
+	for _, l := range labels {
+		if strings.EqualFold(strings.TrimSpace(l), mergeLabel) {
+			return true
+		}
+	}
+	return false
 }
 
 var prIssueURLRepoRE = regexp.MustCompile(`github\.com/([^/\s]+/[^/\s]+)/issues/(\d+)`)

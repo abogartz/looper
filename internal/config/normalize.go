@@ -1649,6 +1649,9 @@ func mergeReviewerRoleTriggersConfig(config *ReviewerRoleTriggersConfig, partial
 	if partial.LabelMode != nil {
 		config.LabelMode = *partial.LabelMode
 	}
+	if partial.ExcludeLabels != nil {
+		config.ExcludeLabels = cloneStrings(*partial.ExcludeLabels)
+	}
 }
 
 func mergeReviewerSpecReviewConfig(config *ReviewerSpecReviewConfig, partial PartialReviewerSpecReviewConfig) {
