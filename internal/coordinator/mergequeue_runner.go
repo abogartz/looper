@@ -501,6 +501,18 @@ func (r *Runner) mergeQueueKickback(ctx context.Context, projectID, repo, cwd st
 			break
 		}
 	}
+	// Dismiss open approvals so the PR's formal review state is the kick-back,
+	// not an approval-plus-conflict mix that downstream consumers read as
+	// mergeable. Best-effort: a failed dismiss logs and leaves the kick-back
+	// valid; the next re-sweep retries.
+	for _, review := range reviews {
+		if !strings.EqualFold(strings.TrimSpace(review.State), "APPROVED") {
+			continue
+		}
+		if err := r.github.DismissReview(ctx, githubinfra.DismissReviewInput{Repo: repo, PRNumber: item.detail.Number, ReviewID: review.ID, Message: "The merge queue kicked this PR back: it conflicts with the base branch. Resolve the conflict and push; the queue re-enters automatically.", CWD: cwd}); err != nil {
+			r.logMergeQueue("kickback approval dismiss failed", repo, item.detail.Number, err)
+		}
+	}
 	if !already {
 		if err := r.github.SubmitReview(bctx, githubinfra.SubmitReviewInput{
 			Repo:     repo,
@@ -613,7 +625,7 @@ func (r *Runner) persistMergeQueueMarker(ctx context.Context, repo string, detai
 	if err != nil {
 		return err
 	}
-	body := mergequeue.FormatMarkerBody(payload)
+	body := mergequeue.MarkerVisibleLine(marker) + "\n\n" + mergequeue.FormatMarkerBody(payload)
 	if _, c := findMergeQueueMarker(detail.IssueComments); c != nil {
 		return r.github.UpdateIssueComment(ctx, githubinfra.UpdateIssueCommentInput{Repo: repo, CommentID: c.ID, Body: body})
 	}

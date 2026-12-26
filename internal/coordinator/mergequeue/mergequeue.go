@@ -22,7 +22,35 @@ const (
 	markerStampSuffix = " -->"
 )
 
-// FormatMarkerBody renders a marker payload as an invisible comment body.
+// MarkerVisibleLine returns the human-readable line that accompanies the
+// machine marker in a queue comment. The comment is edited in place, so this
+// stays one comment per PR; without it the marker rendered as a blank comment
+// and the author could not see what the queue was waiting for.
+func MarkerVisibleLine(m Marker) string {
+	switch m.Phase {
+	case PhaseDropped:
+		if m.Reason == ConflictKickbackReason {
+			return "Merge queue: kicked back — this PR conflicts with the base branch. Merge or rebase the base branch into your branch and push; the queue picks the PR up again automatically."
+		}
+		if m.Reason != "" {
+			return "Merge queue: taken out of the queue (" + m.Reason + "). Re-label the PR to retry."
+		}
+		return "Merge queue: taken out of the queue."
+	case PhaseSettling:
+		return "Merge queue: merged; waiting for the post-merge pipeline to settle."
+	case PhaseChecking:
+		return "Merge queue: checking — CI, approval, then merge."
+	case PhaseQueued:
+		return "Merge queue: queued for merge."
+	case PhaseDone:
+		return "Merge queue: done."
+	}
+	return "Merge queue: tracking."
+}
+
+// FormatMarkerBody renders a marker payload as the machine stamp comment.
+// Callers may prefix a visible line (MarkerVisibleLine); ParseMarkerBody
+// locates the stamp anywhere in the body.
 func FormatMarkerBody(payload []byte) string {
 	return markerStampPrefix + string(payload) + markerStampSuffix
 }

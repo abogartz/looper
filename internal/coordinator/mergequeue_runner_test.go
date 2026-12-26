@@ -333,6 +333,40 @@ func TestMergeQueueLabelingSkipsIneligiblePRs(t *testing.T) {
 	}
 }
 
+// A kick-back dismisses open approvals so the PR's formal review state is
+// the conflict request, and its marker comment carries visible text instead
+// of rendering blank in the author's view.
+func TestMergeQueueKickbackDismissesApprovalsAndVisibleMarker(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	head := "ad981988e5aef6704b4b299f669ef033809dd2e2"
+	fixture.github.pullRequests[58] = githubinfra.PullRequestDetail{
+		Number: 58, State: "OPEN", HeadSHA: head, HasConflicts: true,
+		Labels: []string{"looper:merge"}, Author: "abogartz",
+	}
+	fixture.github.reviews = []githubinfra.ReviewSummary{{ID: 7, State: "APPROVED", Body: "lgtm"}}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.dismissedReviews) != 1 || fixture.github.dismissedReviews[0].ReviewID != 7 {
+		t.Fatalf("dismissedReviews = %+v, want approval 7 dismissed", fixture.github.dismissedReviews)
+	}
+	found := false
+	for _, body := range fixture.github.createdBodies {
+		if strings.Contains(body, "Merge queue: kicked back") {
+			if _, ok := mergequeue.ParseMarkerBody(body); !ok {
+				t.Fatalf("visible marker body lost its stamp: %s", body)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("createdBodies lacks visible marker text: %v", fixture.github.createdBodies)
+	}
+}
+
 func TestMergeQueueMergeDismissesOwnKickback(t *testing.T) {
 	t.Parallel()
 	fixture := newCoordinatorFixture(t)
