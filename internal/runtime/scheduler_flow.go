@@ -1003,6 +1003,21 @@ func trustedPRSeverity(ctx context.Context, viewer flowIssueViewer, cwd, repo st
 func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
 	for _, loop := range existing {
 		if loop.Type != string(domain.LoopTypeFlow) {
+			if published, ok := flowStepPublishedHead(loop); ok {
+				// The flow's own step child, not another lane. It blocks
+				// only while its published review covers the current head;
+				// a child that published an older head must not block
+				// re-review after a new author push (the flow loop's own
+				// settled head may predate the last publish, so the
+				// child's published head is the authority here).
+				if published == "" && headSHA == "" {
+					return true
+				}
+				if published != "" && strings.EqualFold(published, headSHA) {
+					return true
+				}
+				continue
+			}
 			// Another lane (e.g. label-driven reviewer discovery) already
 			// owns this PR at any status; the trusted flow never
 			// double-reviews it. Retry/cancel stays a human action.
@@ -1033,6 +1048,26 @@ func trustedPRFlowExists(existing []storage.LoopRecord, headSHA string) bool {
 		}
 	}
 	return false
+}
+
+// flowStepPublishedHead reports the head SHA a loop last published its
+// review at, and whether the loop is a flow step child at all. Step children
+// carry the step ID in their metadata; label-driven reviewer loops do not, so
+// they remain cross-lane ownership for trustedPRFlowExists.
+func flowStepPublishedHead(loop storage.LoopRecord) (string, bool) {
+	if loop.MetadataJSON == nil {
+		return "", false
+	}
+	var meta map[string]any
+	if json.Unmarshal([]byte(*loop.MetadataJSON), &meta) != nil {
+		return "", false
+	}
+	step, _ := meta["flowStep"].(string)
+	if strings.TrimSpace(step) == "" {
+		return "", false
+	}
+	head, _ := meta["lastPublishedHeadSha"].(string)
+	return strings.TrimSpace(head), true
 }
 
 func createTrustedPRFlowLoop(ctx context.Context, input defaultSchedulerTickInput, project storage.ProjectRecord, repo, targetID string, pr githubinfra.PullRequestSummary, document flow.Flow, dir, severity, nowISO string) (storage.LoopRecord, error) {

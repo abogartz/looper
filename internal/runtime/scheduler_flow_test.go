@@ -660,6 +660,126 @@ func TestTrustedPRFlowSkipsReviewerLanePR(t *testing.T) {
 	}
 }
 
+// TestTrustedPRFlowReReviewsWhenHeadAdvanced pins that the flow's own step
+// child does not count as cross-lane ownership once its published review no
+// longer covers the current head: after a new author push the trusted flow
+// must review again instead of staying blocked forever by the stale child.
+func TestTrustedPRFlowReReviewsWhenHeadAdvanced(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	doc := flow.Flow{
+		Name:    "trusted-review",
+		Trigger: flow.Trigger{PRAuthor: []string{"WhollyMindless"}, Repo: "acme/scratch"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "review", Role: "reviewer", Prompt: "prompts/reviewer.md", Model: "evo/nemochonk#low"},
+		},
+	}
+	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
+		{Number: 41, Title: "feat: advanced", Author: "WhollyMindless", State: "OPEN", HeadSHA: "bbb222"},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 26, 1, 0, 0, 0, time.UTC) },
+	}
+	flowLoop := storage.LoopRecord{
+		ID:           "loop_flow_41",
+		Seq:          1,
+		ProjectID:    f.project.ID,
+		Type:         "flow",
+		TargetType:   "pull_request",
+		Status:       "completed",
+		Repo:         stringPtr("acme/scratch"),
+		PRNumber:     int64Ptr(41),
+		TargetID:     stringPtr("pr:acme/scratch:41"),
+		MetadataJSON: stringPtr(`{"headSha":"aaa111","flow":"trusted-review","flowOutcome":"approved"}`),
+	}
+	childLoop := storage.LoopRecord{
+		ID:           "loop_child_41",
+		Seq:          2,
+		ProjectID:    f.project.ID,
+		Type:         "reviewer",
+		TargetType:   "pull_request",
+		Status:       "completed",
+		Repo:         stringPtr("acme/scratch"),
+		PRNumber:     int64Ptr(41),
+		TargetID:     stringPtr("pr:acme/scratch:41"),
+		MetadataJSON: stringPtr(`{"flowStep":"review","seat":"reviewer","lastPublishedHeadSha":"aaa111"}`),
+	}
+	for _, loop := range []storage.LoopRecord{flowLoop, childLoop} {
+		if err := f.repos.Loops.Upsert(ctx, loop); err != nil {
+			t.Fatalf("Upsert(%s) error = %v", loop.ID, err)
+		}
+	}
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(created) != 1 {
+		t.Fatalf("created %d loops, want 1 (head advanced past the child's published head)", len(created))
+	}
+}
+
+// TestTrustedPRFlowSkipsWhenChildPublishedCurrentHead pins the precedence:
+// the step child's published head is the review authority, so when the flow
+// loop settled on an older head but the child published the current head, the
+// PR is already reviewed and must not be re-reviewed.
+func TestTrustedPRFlowSkipsWhenChildPublishedCurrentHead(t *testing.T) {
+	ctx := context.Background()
+	f := newFlowLaneFixture(t)
+	doc := flow.Flow{
+		Name:    "trusted-review",
+		Trigger: flow.Trigger{PRAuthor: []string{"WhollyMindless"}, Repo: "acme/scratch"},
+		Dir:     f.dir,
+		Steps: []flow.Step{
+			{ID: "review", Role: "reviewer", Prompt: "prompts/reviewer.md", Model: "evo/nemochonk#low"},
+		},
+	}
+	lister := &fakeFlowPRLister{prs: []githubinfra.PullRequestSummary{
+		{Number: 42, Title: "feat: reviewed", Author: "WhollyMindless", State: "OPEN", HeadSHA: "bbb222"},
+	}}
+	input := defaultSchedulerTickInput{
+		Repos: f.repos,
+		Now:   func() time.Time { return time.Date(2026, time.December, 26, 1, 0, 0, 0, time.UTC) },
+	}
+	flowLoop := storage.LoopRecord{
+		ID:           "loop_flow_42",
+		Seq:          1,
+		ProjectID:    f.project.ID,
+		Type:         "flow",
+		TargetType:   "pull_request",
+		Status:       "completed",
+		Repo:         stringPtr("acme/scratch"),
+		PRNumber:     int64Ptr(42),
+		TargetID:     stringPtr("pr:acme/scratch:42"),
+		MetadataJSON: stringPtr(`{"headSha":"aaa111","flow":"trusted-review","flowOutcome":"approved"}`),
+	}
+	childLoop := storage.LoopRecord{
+		ID:           "loop_child_42",
+		Seq:          2,
+		ProjectID:    f.project.ID,
+		Type:         "reviewer",
+		TargetType:   "pull_request",
+		Status:       "completed",
+		Repo:         stringPtr("acme/scratch"),
+		PRNumber:     int64Ptr(42),
+		TargetID:     stringPtr("pr:acme/scratch:42"),
+		MetadataJSON: stringPtr(`{"flowStep":"review","seat":"reviewer","lastPublishedHeadSha":"bbb222"}`),
+	}
+	for _, loop := range []storage.LoopRecord{flowLoop, childLoop} {
+		if err := f.repos.Loops.Upsert(ctx, loop); err != nil {
+			t.Fatalf("Upsert(%s) error = %v", loop.ID, err)
+		}
+	}
+	created, err := discoverTrustedPRFlowsForDocument(ctx, input, f.project, "acme/scratch", doc, f.dir, lister)
+	if err != nil {
+		t.Fatalf("discoverTrustedPRFlowsForDocument() error = %v", err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("created %d loops, want 0 (child published the current head)", len(created))
+	}
+}
+
 // TestExternalChangesRequestedAfter pins the mid-review external-review
 // override: an outside CHANGES_REQUESTED submitted after our reviewer
 // started routes the flow to the fixer; stale, bot, and approve reviews
