@@ -11,8 +11,10 @@ import (
 
 	"github.com/nexu-io/looper/internal/config"
 	"github.com/nexu-io/looper/internal/coordinator/mergequeue"
+	"github.com/nexu-io/looper/internal/eventlog"
 	"github.com/nexu-io/looper/internal/hostingidentity"
 	githubinfra "github.com/nexu-io/looper/internal/infra/github"
+	"github.com/nexu-io/looper/internal/storage"
 )
 
 type mergeQueueItem struct {
@@ -411,23 +413,83 @@ func (r *Runner) mergeQueueKickback(ctx context.Context, projectID, repo, cwd st
 	if err != nil {
 		return err
 	}
+	already := false
 	for _, review := range reviews {
 		if strings.Contains(review.Body, mergeQueueKickbackMarker) && strings.Contains(review.Body, snap.HeadSHA) && strings.EqualFold(strings.TrimSpace(review.State), "CHANGES_REQUESTED") {
-			// Kick-back already sent on this head: only (re)persist the marker.
-			return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+			already = true
+			break
 		}
 	}
-	if err := r.github.SubmitReview(bctx, githubinfra.SubmitReviewInput{
-		Repo:     repo,
-		PRNumber: item.detail.Number,
-		Event:    "REQUEST_CHANGES",
-		Body:     mergeQueueKickbackBody(snap.HeadSHA),
-		CommitID: snap.HeadSHA,
-		CWD:      cwd,
-	}); err != nil {
+	if !already {
+		if err := r.github.SubmitReview(bctx, githubinfra.SubmitReviewInput{
+			Repo:     repo,
+			PRNumber: item.detail.Number,
+			Event:    "REQUEST_CHANGES",
+			Body:     mergeQueueKickbackBody(snap.HeadSHA),
+			CommitID: snap.HeadSHA,
+			CWD:      cwd,
+		}); err != nil {
+			return err
+		}
+	}
+	if err := r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker); err != nil {
 		return err
 	}
-	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+	// Best-effort: a failed wake leaves the kick-back valid; a new head
+	// re-kicks and re-wakes.
+	if err := r.wakeFixerForKickback(ctx, projectID, repo, item); err != nil {
+		r.logMergeQueue("fixer wake failed", repo, item.detail.Number, err)
+	}
+	return nil
+}
+
+// wakeFixerForKickback arms a manual fixer loop for app-authored PRs the
+// queue just kicked back. The fixer lane treats a manual loop with
+// followUpdates as standing work on that PR, so the conflict resolution
+// starts without a human re-labeling anything. Human-authored PRs get the
+// review alone — the queue does not write the author's code for them.
+func (r *Runner) wakeFixerForKickback(ctx context.Context, projectID, repo string, item mergeQueueItem) error {
+	if r.repos == nil || r.repos.Loops == nil {
+		return nil
+	}
+	if !strings.HasSuffix(strings.TrimSpace(item.detail.Author), "[bot]") {
+		return nil
+	}
+	loops, err := r.repos.Loops.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, loop := range loops {
+		if loop.Type != "fixer" || loop.PRNumber == nil || *loop.PRNumber != item.detail.Number {
+			continue
+		}
+		if status := strings.TrimSpace(loop.Status); status != "stopped" && status != "terminated" {
+			return nil // a fixer already owns this PR
+		}
+	}
+	seq, err := r.repos.Loops.AllocateSeq(ctx)
+	if err != nil {
+		return err
+	}
+	now := r.now().UTC().Format(time.RFC3339)
+	targetID := fmt.Sprintf("pr:%s:%d", repo, item.detail.Number)
+	meta := `{"manual":true,"followUpdates":true,"seat":"fixer"}`
+	loop := storage.LoopRecord{
+		ID:           eventlog.NewEventID("loop"),
+		Seq:          seq,
+		ProjectID:    projectID,
+		Type:         "fixer",
+		Status:       "queued",
+		NextRunAt:    &now,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+		TargetType:   "pull_request",
+		TargetID:     &targetID,
+		Repo:         &repo,
+		PRNumber:     &item.detail.Number,
+		MetadataJSON: &meta,
+	}
+	return r.repos.Loops.Upsert(ctx, loop)
 }
 
 // dismissKickbackReviews clears the queue's own conflict kick-backs so a

@@ -195,6 +195,84 @@ func TestMergeQueueConflictKickback(t *testing.T) {
 // queue's own REQUEST_CHANGES kick-back first (an undismissed
 // CHANGES_REQUESTED keeps reviewDecision blocked no matter who approves),
 // then the owner-session approval proceeds as usual.
+// The kick-back on an app-authored PR arms a manual fixer loop: the fixer
+// lane treats a manual loop with followUpdates as standing work on that
+// PR, so the conflict resolution starts with no human re-labeling. Human
+// authors get the review alone.
+func TestMergeQueueKickbackWakesFixerForAppAuthor(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	head := "6f55d655b2dbc34d1818f77d337b9cdeb05dd9b9"
+	fixture.github.pullRequests[44] = githubinfra.PullRequestDetail{
+		Number: 44, State: "OPEN", HeadSHA: head, HasConflicts: true,
+		Labels: []string{"looper:merge"}, Author: "ocsi-fixer[bot]",
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.submittedReviews) != 1 || fixture.github.submittedReviews[0].Event != "REQUEST_CHANGES" {
+		t.Fatalf("kick-back review not submitted: %+v", fixture.github.submittedReviews)
+	}
+	var status, targetID, meta string
+	err := fixture.coord.DB().QueryRow("SELECT status, target_id, metadata_json FROM loops WHERE type='fixer' AND pr_number=44").Scan(&status, &targetID, &meta)
+	if err != nil {
+		t.Fatalf("wake loop missing: %v", err)
+	}
+	if status != "queued" || targetID != "pr:acme/looper:44" {
+		t.Fatalf("wake loop = status %q target %q", status, targetID)
+	}
+	if !strings.Contains(meta, "\"manual\":true") || !strings.Contains(meta, "\"followUpdates\":true") {
+		t.Fatalf("wake loop metadata lacks manual/followUpdates: %s", meta)
+	}
+}
+
+func TestMergeQueueKickbackSkipsWakeForHumanAuthor(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	head := "6f55d655b2dbc34d1818f77d337b9cdeb05dd9b9"
+	fixture.github.pullRequests[45] = githubinfra.PullRequestDetail{
+		Number: 45, State: "OPEN", HeadSHA: head, HasConflicts: true,
+		Labels: []string{"looper:merge"}, Author: "abogartz",
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.submittedReviews) != 1 {
+		t.Fatalf("kick-back review not submitted for human author: %+v", fixture.github.submittedReviews)
+	}
+	var count int
+	if err := fixture.coord.DB().QueryRow("SELECT COUNT(*) FROM loops WHERE type='fixer' AND pr_number=45").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("human-authored PR woke %d fixer loops", count)
+	}
+}
+
+// A second wake for a PR that already has an active fixer loop is a no-op,
+// so a re-kick on a new head never stacks a duplicate fixer.
+func TestWakeFixerForKickbackIdempotent(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	item := mergeQueueItem{detail: githubinfra.PullRequestDetail{Number: 46, Author: "ocsi-fixer[bot]"}}
+	for i := 0; i < 2; i++ {
+		if err := fixture.runner.wakeFixerForKickback(context.Background(), fixture.projectID, "acme/looper", item); err != nil {
+			t.Fatalf("wake %d: %v", i, err)
+		}
+	}
+	var count int
+	if err := fixture.coord.DB().QueryRow("SELECT COUNT(*) FROM loops WHERE type='fixer' AND pr_number=46").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("wake created %d loops, want 1 (idempotent on active loop)", count)
+	}
+}
+
 func TestMergeQueueMergeDismissesOwnKickback(t *testing.T) {
 	t.Parallel()
 	fixture := newCoordinatorFixture(t)
