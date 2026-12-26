@@ -490,7 +490,12 @@ func (r *Runner) mergeQueueKickback(ctx context.Context, projectID, repo, cwd st
 	if err != nil {
 		return err
 	}
-	reviews, err := r.github.ListPullRequestReviews(bctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: item.detail.Number, CWD: cwd})
+	// The kick-back review runs under the sweep context: no hosting identity,
+	// so gh uses the machine's keyring session (the repository owner). GitHub
+	// does not count app reviews toward a formal change request — a triager
+	// REQUEST_CHANGES leaves the PR without the status downstream consumers
+	// (WM) pick up on. Same identity rule as the merge path's approval.
+	reviews, err := r.github.ListPullRequestReviews(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: item.detail.Number, CWD: cwd})
 	if err != nil {
 		return err
 	}
@@ -514,7 +519,7 @@ func (r *Runner) mergeQueueKickback(ctx context.Context, projectID, repo, cwd st
 		}
 	}
 	if !already {
-		if err := r.github.SubmitReview(bctx, githubinfra.SubmitReviewInput{
+		if err := r.github.SubmitReview(ctx, githubinfra.SubmitReviewInput{
 			Repo:     repo,
 			PRNumber: item.detail.Number,
 			Event:    "REQUEST_CHANGES",
