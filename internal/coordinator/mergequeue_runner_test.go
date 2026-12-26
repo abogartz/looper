@@ -207,7 +207,7 @@ func TestMergeQueueKickbackWakesFixerForAppAuthor(t *testing.T) {
 	head := "6f55d655b2dbc34d1818f77d337b9cdeb05dd9b9"
 	fixture.github.pullRequests[44] = githubinfra.PullRequestDetail{
 		Number: 44, State: "OPEN", HeadSHA: head, HasConflicts: true,
-		Labels: []string{"looper:merge"}, Author: "ocsi-fixer[bot]",
+		Labels: []string{"looper:merge"}, Author: "app/ocsi-fixer",
 	}
 	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
 		t.Fatalf("DiscoverIssues() error = %v", err)

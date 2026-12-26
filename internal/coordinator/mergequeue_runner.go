@@ -513,7 +513,11 @@ func (r *Runner) wakeFixerForKickback(ctx context.Context, projectID, repo strin
 	if r.repos == nil || r.repos.Loops == nil {
 		return nil
 	}
-	if !strings.HasSuffix(strings.TrimSpace(item.detail.Author), "[bot]") {
+	// App authors appear as "app/<slug>" via gh pr view and "<slug>[bot]"
+	// via the REST API; both mean the PR has a machine author that needs a
+	// wake, a human login needs neither.
+	author := strings.TrimSpace(item.detail.Author)
+	if !strings.HasSuffix(author, "[bot]") && !strings.HasPrefix(author, "app/") {
 		return nil
 	}
 	loops, err := r.repos.Loops.List(ctx)
