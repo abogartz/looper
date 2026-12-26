@@ -114,7 +114,7 @@ func pickMergeQueueTarget(items []mergeQueueItem) *mergeQueueItem {
 			inFlight = append(inFlight, it)
 			continue
 		}
-		if it.marker == nil || it.marker.Phase == mergequeue.PhaseQueued {
+		if it.marker == nil || it.marker.Phase == mergequeue.PhaseQueued || (it.marker.Phase == mergequeue.PhaseDropped && droppedRescannable(*it)) {
 			queued = append(queued, it)
 		}
 	}
@@ -135,6 +135,20 @@ func pickMergeQueueTarget(items []mergeQueueItem) *mergeQueueItem {
 		return queued[0]
 	}
 	return nil
+}
+
+// droppedRescannable reports whether a dropped marker's PR re-enters the
+// queue: a plain drop removed the label and promised retry-on-relabel (the
+// label is back, so restart on any head — #821 sat untargeted for hours
+// because dropped markers were never re-queued), and a conflict kick-back
+// re-enters once the author pushes a new head. A kick-back on the unchanged
+// head stays parked: the review is the signal, and re-scanning it would
+// spend the serial slot on a guaranteed ActionNone at the queue head.
+func droppedRescannable(it mergeQueueItem) bool {
+	if it.marker.Reason != mergequeue.ConflictKickbackReason {
+		return true
+	}
+	return it.detail.HeadSHA != it.marker.HeadSHA
 }
 
 func (r *Runner) mergeQueueSnapshot(ctx context.Context, repo, cwd string, detail githubinfra.PullRequestDetail, label string) (mergequeue.PRSnapshot, error) {

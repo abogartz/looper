@@ -64,10 +64,45 @@ func TestPickMergeQueueTargetSettlingOldestFirst(t *testing.T) {
 	if got := pickMergeQueueTarget(items); got == nil || got.detail.Number != 250 {
 		t.Fatalf("queued pick = %v, want 250", got)
 	}
-	// Done/dropped PRs are neither in flight nor queued.
+	// Done PRs are neither in flight nor queued; a dropped marker with the
+	// label back re-enters the queue (retry-on-relabel, #821).
 	items = []mergeQueueItem{item(10, mergequeue.PhaseDone, ""), item(11, mergequeue.PhaseDropped, "")}
+	if got := pickMergeQueueTarget(items); got == nil || got.detail.Number != 11 {
+		t.Fatalf("done/dropped pick = %v, want 11 (dropped re-queued)", got)
+	}
+}
+
+// A plain drop removed the label and promised retry-on-relabel, so the
+// label coming back re-queues it on any head (#821 sat untargeted for
+// hours). A conflict kick-back keeps the label and re-enters only on a new
+// head; parked on the unchanged head it must not spend the serial slot on
+// a guaranteed ActionNone.
+func TestPickMergeQueueTargetDroppedRescan(t *testing.T) {
+	t.Parallel()
+	dropped := func(n int64, reason, markerHead, detailHead string) mergeQueueItem {
+		return mergeQueueItem{
+			detail: githubinfra.PullRequestDetail{Number: n, HeadSHA: detailHead},
+			marker: &mergequeue.Marker{PRNumber: n, Phase: mergequeue.PhaseDropped, Reason: reason, HeadSHA: markerHead},
+		}
+	}
+	items := []mergeQueueItem{dropped(821, "checks red after reruns", "a", "a")}
+	if got := pickMergeQueueTarget(items); got == nil || got.detail.Number != 821 {
+		t.Fatalf("plain drop not re-queued: %v", got)
+	}
+	items = []mergeQueueItem{dropped(848, mergequeue.ConflictKickbackReason, "a", "a")}
 	if got := pickMergeQueueTarget(items); got != nil {
-		t.Fatalf("done/dropped picked: %v", got)
+		t.Fatalf("parked kick-back picked: %v", got)
+	}
+	items = []mergeQueueItem{dropped(848, mergequeue.ConflictKickbackReason, "a", "b")}
+	if got := pickMergeQueueTarget(items); got == nil || got.detail.Number != 848 {
+		t.Fatalf("kick-back on new head not re-queued: %v", got)
+	}
+	items = []mergeQueueItem{
+		dropped(848, mergequeue.ConflictKickbackReason, "a", "a"),
+		{detail: githubinfra.PullRequestDetail{Number: 849}},
+	}
+	if got := pickMergeQueueTarget(items); got == nil || got.detail.Number != 849 {
+		t.Fatalf("parked kick-back blocked the queue: got %v, want 849", got)
 	}
 }
 
