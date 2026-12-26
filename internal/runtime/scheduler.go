@@ -4206,7 +4206,11 @@ func runDefaultSchedulerTick(ctx context.Context, input defaultSchedulerTickInpu
 		} else if input.Reviewer != nil && input.Logger != nil {
 			input.Logger.Debug("reviewer auto-discovery disabled", map[string]any{"projectId": project.ID, "repo": repo})
 		}
-		if input.Fixer != nil && discoveryEnabled(input.FixerDiscoveryEnabled) {
+		// The fixer lane runs even with auto-discovery off: the lane itself
+		// gates auto work (policy.AutoDiscovery) and otherwise serves manual
+		// follow-up loops — including the merge-queue kick-back wake, which
+		// is unreachable if the scheduler skips the whole lane here.
+		if input.Fixer != nil {
 			if !providerSupportsFixerDiscovery(providerKind) {
 				if input.Logger != nil {
 					input.Logger.Debug("scheduler skipped unsupported provider lane", map[string]any{"lane": "fixer discovery", "projectId": project.ID, "repo": repo, "provider": providerKind})
@@ -4223,8 +4227,6 @@ func runDefaultSchedulerTick(ctx context.Context, input defaultSchedulerTickInpu
 				claimedCount, availableSlots, err = executeClaimPhase(ctx, "post_fixer_discovery", input, discoveredRunnableIDs, true)
 				recordClaim(claimedCount, availableSlots, err)
 			}
-		} else if input.Fixer != nil && input.Logger != nil {
-			input.Logger.Debug("fixer auto-discovery disabled", map[string]any{"projectId": project.ID, "repo": repo})
 		}
 		if discoverer, ok := input.Worker.(workerIssueDiscoveryScheduler); ok && discoveryEnabled(input.WorkerDiscoveryEnabled) {
 			if err := admissionRefuseWork(input); err != nil {
