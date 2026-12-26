@@ -313,13 +313,17 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 		}
 	}
 	halt := func(reason string) error {
-		body := fmt.Sprintf("Merge queue halted: %s. The merge landed, but the post-merge pipeline did not settle. Remove the `%s` label to skip this PR, or fix the pipeline and re-label.", reason, cfg.Label)
-		if _, cerr := r.github.CreateIssueComment(rctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); cerr != nil {
-			return cerr
-		}
 		halted := *marker
 		halted.Reason = reason
 		halted.Notified = true
+		// Re-halts stay silent: a resumed settle that is still red must
+		// not repost the halt comment on every sweep.
+		if !marker.Notified {
+			body := fmt.Sprintf("Merge queue halted: %s. The merge landed, but the post-merge pipeline did not settle. Remove the `%s` label to skip this PR, or fix the pipeline and re-label.", reason, cfg.Label)
+			if _, cerr := r.github.CreateIssueComment(rctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); cerr != nil {
+				return cerr
+			}
+		}
 		return r.persistMergeQueueMarker(rctx, repo, item.detail, halted)
 	}
 	if failed != "" {
