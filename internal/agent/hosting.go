@@ -127,7 +127,11 @@ func prepareHostingPaths(gitPath string) (dir string, env map[string]string, err
 		return dir, nil, err
 	}
 	blocked := "#!/bin/sh\nprintf '%s\\n' 'Use \"$LOOPER_HOST_CLI\" host for repository reads inside an agent execution; Looper owns publication.' >&2\nexit 2\n"
-	for name, script := range map[string]string{"git": localGitShim(gitPath), "gh": blocked, "tea": blocked} {
+	// gh is routed, not blocked: the agent sweep (triage severity, ticket
+	// reads) needs issue view/edit under the bound bot identity. The broker
+	// enforces the narrow command allowlist; publication stays daemon-owned.
+	ghShim := "#!/bin/sh\nexec \"$LOOPER_HOST_CLI\" host gh \"$@\"\n"
+	for name, script := range map[string]string{"git": localGitShim(gitPath), "gh": ghShim, "tea": blocked} {
 		if err = os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700); err != nil {
 			return dir, nil, err
 		}

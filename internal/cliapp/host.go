@@ -41,7 +41,13 @@ func (r *commandRuntime) hostCommand() *cobra.Command {
 	git.AddCommand(&cobra.Command{Use: "fetch <ref>", Short: "Fetch one repository ref into the prepared checkout", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		return r.hostRead(cmd, forge.HostRequest{Op: "git.fetch", Ref: args[0]})
 	}})
-	root.AddCommand(identity, api, threads, thread, git)
+	gh := &cobra.Command{Use: "gh", Short: "Run an allowlisted GitHub CLI command through the bound identity", DisableFlagParsing: true, RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return fmt.Errorf("gh arguments are required")
+		}
+		return r.hostRead(cmd, forge.HostRequest{Op: "gh.run", GhArgs: args})
+	}}
+	root.AddCommand(identity, api, threads, thread, git, gh)
 	return root
 }
 

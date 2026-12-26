@@ -349,3 +349,43 @@ func TestCredentialCommandTimeoutFitsTokenAndPreservesShorterCallerLimit(t *test
 		})
 	}
 }
+
+func TestRunAgentGHAllowlist(t *testing.T) {
+	ctx, _ := subprocessBinding(t, "https://github.com", config.HostingIdentityGitHubApp)
+	ran := false
+	runner := func(_ context.Context, _ shell.Options) (shell.Result, error) { ran = true; return shell.Result{}, nil }
+	allowed := [][]string{
+		{"issue", "view", "861", "--repo", "org/repo", "--json", "title,body,comments,labels"},
+		{"issue", "edit", "861", "--add-label", "severity:high"},
+		{"issue", "edit", "861", "--remove-label", "severity:low"},
+		{"repo", "view", "org/repo"},
+	}
+	for _, args := range allowed {
+		ran = false
+		if _, err := RunAgentGH(ctx, shell.Options{Command: "gh", Args: args}, runner); err != nil {
+			t.Fatalf("RunAgentGH(%v) error = %v, want allowed", args, err)
+		}
+		if !ran {
+			t.Fatalf("RunAgentGH(%v) did not reach the runner", args)
+		}
+	}
+	denied := [][]string{
+		{"pr", "comment", "1", "--body", "x"},
+		{"pr", "review", "1", "--approve"},
+		{"pr", "create", "--title", "x"},
+		{"issue", "close", "861"},
+		{"issue", "edit", "861", "--body", "rewritten"},
+		{"issue", "edit", "861", "--title", "x"},
+		{"label", "create", "x"},
+		{"issue", "view", "861", "--repo", "other/repo"},
+	}
+	for _, args := range denied {
+		ran = false
+		if _, err := RunAgentGH(ctx, shell.Options{Command: "gh", Args: args}, runner); err == nil {
+			t.Fatalf("RunAgentGH(%v) error = nil, want denied", args)
+		}
+		if ran {
+			t.Fatalf("RunAgentGH(%v) reached the runner despite denial", args)
+		}
+	}
+}

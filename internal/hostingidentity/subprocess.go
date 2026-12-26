@@ -18,6 +18,17 @@ const maxHostingCommandDuration = 4 * time.Minute
 // RunGH executes a daemon-authored GitHub command with fresh credentials for
 // the captured identity. Legacy invocations preserve their exact options.
 func RunGH(ctx context.Context, options shell.Options, runner func(context.Context, shell.Options) (shell.Result, error)) (shell.Result, error) {
+	return runGHWithValidation(ctx, options, runner, validateGHCommand)
+}
+
+// RunAgentGH executes an agent-routed gh command under the bound identity,
+// restricted to ticket reads and label edits (validateAgentGHCommand).
+// Looper owns publication: every other gh verb stays blocked.
+func RunAgentGH(ctx context.Context, options shell.Options, runner func(context.Context, shell.Options) (shell.Result, error)) (shell.Result, error) {
+	return runGHWithValidation(ctx, options, runner, validateAgentGHCommand)
+}
+
+func runGHWithValidation(ctx context.Context, options shell.Options, runner func(context.Context, shell.Options) (shell.Result, error), validate func(*Session, []string) error) (shell.Result, error) {
 	if runner == nil {
 		runner = shell.Run
 	}
@@ -29,7 +40,7 @@ func RunGH(ctx context.Context, options shell.Options, runner func(context.Conte
 		return shell.Result{}, session.failure("gh", "GitHub CLI cannot use a Forgejo identity")
 	}
 	base, _ := url.Parse(session.Target().BaseURL)
-	if err := validateGHCommand(session, options.Args); err != nil {
+	if err := validate(session, options.Args); err != nil {
 		return shell.Result{}, err
 	}
 	credential, err := session.Credentials(ctx)
@@ -225,6 +236,80 @@ func safeGHCommand(args []string) bool {
 		return args[1] == "list" || args[1] == "create" || args[1] == "edit"
 	}
 	return false
+}
+
+// safeAgentGHCommand is the gh surface allowed for agent-routed execution:
+// ticket reads and label edits only. Publication verbs (pr comment/review/
+// create/edit, issue close, label create/edit) stay daemon-owned.
+func safeAgentGHCommand(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	switch args[0] {
+	case "issue":
+		return args[1] == "view" || args[1] == "edit"
+	case "repo":
+		return args[1] == "view"
+	}
+	return false
+}
+
+func validateAgentGHCommand(session *Session, args []string) error {
+	if !safeAgentGHCommand(args) {
+		return session.failure("gh", "unsupported GitHub command for a bot identity")
+	}
+	base, _ := url.Parse(session.Target().BaseURL)
+	var positional []string
+	for index := 2; index < len(args); index++ {
+		arg := args[index]
+		if !strings.HasPrefix(arg, "-") {
+			positional = append(positional, arg)
+			continue
+		}
+		flag, value, inline := strings.Cut(arg, "=")
+		if strings.HasPrefix(arg, "-R") && len(arg) > 2 {
+			flag, value, inline = "-R", strings.TrimPrefix(arg[2:], "="), true
+		}
+		// The agent sweep only reads a ticket and edits its labels: no
+		// body/title/state/assignee writes, no publication.
+		takesValue, supported := true, false
+		switch flag {
+		case "--json", "--add-label", "--remove-label", "--repo", "-R", "--hostname":
+			supported = true
+		}
+		if !supported || (!takesValue && inline) {
+			return session.failure("gh", "unsupported GitHub option for a bot identity")
+		}
+		if !takesValue {
+			continue
+		}
+		if !inline {
+			index++
+		}
+		if index >= len(args) {
+			return session.failure("gh", "GitHub option requires a value")
+		}
+		value = args[index]
+		if (flag == "--hostname" && !strings.EqualFold(value, base.Host)) || ((flag == "--repo" || flag == "-R") && !safeGHRepository(session, value)) {
+			return session.failure("gh", "command target differs from the selected repository")
+		}
+	}
+	if len(positional) > 1 {
+		return session.failure("gh", "unsupported GitHub positional arguments for a bot identity")
+	}
+	if len(positional) == 1 {
+		target := positional[0]
+		if args[0] == "repo" && !safeGHRepository(session, target) {
+			return session.failure("gh", "repository argument differs from the selected repository")
+		}
+		if args[0] == "issue" && strings.Contains(target, "://") {
+			parsed, err := url.Parse(target)
+			if err != nil || parsed.User != nil || parsed.Scheme != base.Scheme || !strings.EqualFold(parsed.Host, base.Host) || !strings.HasPrefix(strings.ToLower(parsed.Path), "/"+strings.ToLower(session.Target().Repo)+"/") {
+				return session.failure("gh", "command URL differs from the selected repository")
+			}
+		}
+	}
+	return nil
 }
 
 // A CLI process cannot replace its token mid-pagination/transfer. Bound its

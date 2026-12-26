@@ -38,13 +38,14 @@ type HostRequest struct {
 	PRNumber int64    `json:"prNumber,omitempty"`
 	ThreadID string   `json:"threadId,omitempty"`
 	Ref      string   `json:"ref,omitempty"`
+	GhArgs   []string `json:"ghArgs,omitempty"`
 	Argv     []string `json:"argv,omitempty"`
 	Stdin    []byte   `json:"stdin,omitempty"`
 	Cwd      string   `json:"cwd,omitempty"`
 }
 
 func (r HostRequest) hasHostArguments() bool {
-	return r.Path != "" || r.Method != "" || r.Paginate || r.Diff || r.PRNumber != 0 || r.ThreadID != "" || r.Ref != ""
+	return r.Path != "" || r.Method != "" || r.Paginate || r.Diff || r.PRNumber != 0 || r.ThreadID != "" || r.Ref != "" || len(r.GhArgs) > 0
 }
 
 // TrustedReviewAuthority is present only for native reviewer publication.
@@ -207,6 +208,21 @@ func (b *hostBroker) read(ctx context.Context, req HostRequest) ([]byte, error) 
 		}
 		if result.StdoutTruncated || result.StderrTruncated {
 			return nil, errors.New("hosting fetch output exceeds size limit")
+		}
+		return []byte(result.Stdout + result.Stderr), nil
+	case "gh.run":
+		if req.Path != "" || req.Method != "" || req.Paginate || req.Diff || req.PRNumber != 0 || req.ThreadID != "" || req.Ref != "" || len(req.GhArgs) == 0 {
+			return nil, errors.New("gh.run requires GitHub CLI arguments only")
+		}
+		if b.options.Config.Tools.GHPath == nil || !filepath.IsAbs(*b.options.Config.Tools.GHPath) {
+			return nil, errors.New("hosting gh requires a configured absolute gh path")
+		}
+		result, err := hostingidentity.RunAgentGH(ctx, shell.Options{Command: *b.options.Config.Tools.GHPath, Args: req.GhArgs, CWD: b.options.CWD, Tracker: b.options.Tracker, MaxCapturedBytes: maxHostResponseBytes}, shell.Run)
+		if err != nil {
+			return nil, err
+		}
+		if result.StdoutTruncated || result.StderrTruncated {
+			return nil, errors.New("hosting gh output exceeds size limit")
 		}
 		return []byte(result.Stdout + result.Stderr), nil
 	default:
