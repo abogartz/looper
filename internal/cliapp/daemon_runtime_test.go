@@ -1139,6 +1139,11 @@ func TestDaemonStartExitedProcessIncludesStartupLogTail(t *testing.T) {
 	app := New(Deps{
 		Stdout: stdout,
 		Stderr: stderr,
+		// Without a stubbed home, resolveDaemonStatePath() falls back to
+		// os.UserHomeDir() and this test clobbers the live
+		// ~/.looper/looperd.state.json (observed 2026-12-26: the live
+		// state file held this test's temp paths and stubbed pid).
+		HomeDir: t.TempDir(),
 		ReadFile: func(path string) ([]byte, error) {
 			if strings.Contains(path, filepath.Join("startup", "looperd-")) {
 				return []byte("line one\nconfig validation failed: missing storage.dbPath\n"), nil
