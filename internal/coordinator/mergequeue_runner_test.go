@@ -301,8 +301,10 @@ func TestMergeQueueLabelsApprovedGreenPRs(t *testing.T) {
 	}
 }
 
-// Drafts, conflicts, non-approved reviews, red checks, and already-labeled
-// PRs must not be labeled.
+// Drafts, conflicts, non-approved reviews, and already-labeled PRs must not
+// be labeled. A red-check approved PR IS labeled (PR 54): the queue reruns
+// flaky reds with a bounded budget instead of letting approved PRs sit
+// without an actor (#835/#833).
 func TestMergeQueueLabelingSkipsIneligiblePRs(t *testing.T) {
 	t.Parallel()
 	fixture := newCoordinatorFixture(t)
@@ -329,8 +331,8 @@ func TestMergeQueueLabelingSkipsIneligiblePRs(t *testing.T) {
 	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
 		t.Fatalf("DiscoverIssues() error = %v", err)
 	}
-	if len(fixture.github.addedPRLabels) != 0 {
-		t.Fatalf("addedPRLabels = %+v, want none (all ineligible)", fixture.github.addedPRLabels)
+	if len(fixture.github.addedPRLabels) != 1 || fixture.github.addedPRLabels[0].PRNumber != 54 {
+		t.Fatalf("addedPRLabels = %+v, want exactly the red approved PR 54 (queue reruns it)", fixture.github.addedPRLabels)
 	}
 }
 
@@ -462,6 +464,93 @@ func TestMergeQueueSettleDropsAfterRerunsAndTimeout(t *testing.T) {
 		t.Fatalf("created %d comments, want 2 (drop comment + dropped marker)", len(fixture.github.createdBodies))
 	}
 	marker, ok := mergequeue.ParseMarkerBody(fixture.github.createdBodies[1])
+	if !ok || marker.Phase != mergequeue.PhaseDropped {
+		t.Fatalf("marker = %+v ok=%v, want dropped", marker, ok)
+	}
+}
+
+// An approved PR with red required checks had no actor to rerun them: the
+// sweep skipped non-green PRs and the queue's rerun path only saw labeled
+// PRs, so #835/#833 sat 21-35h with approvals on their heads and a flaky
+// red test-windows. The sweep now labels red approved PRs too; the queue's
+// checking phase reruns them with the bounded budget.
+func TestLabelEligibleLabelsRedApprovedPRs(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	fixture.github.pullRequests[7] = githubinfra.PullRequestDetail{
+		Number: 7, State: "OPEN", HeadSHA: "head-red",
+		Labels:  []string{"severity:medium"},
+		Reviews: []map[string]any{{"state": "APPROVED"}},
+	}
+	fixture.github.prCheckRuns["head-red"] = githubinfra.PullRequestCheckRuns{
+		CheckRuns: []githubinfra.PullRequestCheckRun{
+			{Name: "lint", Status: "completed", Conclusion: "success"},
+			{Name: "test-windows", Status: "completed", Conclusion: "failure"},
+		},
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	var labeled bool
+	for _, in := range fixture.github.addedPRLabels {
+		if in.PRNumber == 7 {
+			labeled = true
+		}
+	}
+	if !labeled {
+		t.Fatalf("red approved PR not labeled: %+v", fixture.github.addedPRLabels)
+	}
+}
+
+// The red-after-reruns drop must dismiss the PR's approvals: otherwise the
+// eligibility sweep re-labels the still-approved PR next tick and burns the
+// rerun budget in a loop. Human re-labeling and author pushes still retry.
+func TestMergeQueueRedDropDismissesApprovals(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.github.reviews = []githubinfra.ReviewSummary{
+		{ID: 11, State: "APPROVED"},
+		{ID: 12, State: "COMMENTED"},
+	}
+	item := mergeQueueItem{detail: githubinfra.PullRequestDetail{Number: 7, HeadSHA: "head-red"}}
+	dec := mergequeue.Decision{
+		Action:     mergequeue.ActionDrop,
+		Reason:     mergequeue.ChecksRedAfterReruns,
+		NextMarker: mergequeue.Marker{PRNumber: 7, Phase: mergequeue.PhaseDropped, HeadSHA: "head-red", Reason: mergequeue.ChecksRedAfterReruns},
+	}
+	if err := fixture.runner.mergeQueueDrop(context.Background(), fixture.projectID, "acme/looper", t.TempDir(), mergeQueueTestConfig(), item, dec); err != nil {
+		t.Fatalf("mergeQueueDrop() error = %v", err)
+	}
+	if len(fixture.github.dismissedReviews) != 1 || fixture.github.dismissedReviews[0].ReviewID != 11 {
+		t.Fatalf("dismissedReviews = %+v, want exactly the approval (id 11)", fixture.github.dismissedReviews)
+	}
+}
+
+// A post-merge pipeline that never completes cannot self-heal, and a halted
+// settle on a merged PR stays in-flight forever — the timeout must drop and
+// release the serial gate instead.
+func TestMergeQueueSettlePendingTimeoutDrops(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.github.workflowRuns = []githubinfra.WorkflowRunInfo{
+		{ID: 61, Name: "ci", Status: "in_progress", CreatedAt: "2026-05-14T11:35:00Z"},
+	}
+	item := mergeQueueItem{
+		detail: githubinfra.PullRequestDetail{Number: 795, HeadSHA: "merged-tree"},
+		marker: &mergequeue.Marker{PRNumber: 795, Phase: mergequeue.PhaseSettling, HeadSHA: "merged-tree", SettlingAt: "2026-05-14T11:30:00Z"},
+	}
+	if err := fixture.runner.mergeQueueSettle(context.Background(), fixture.projectID, "acme/looper", t.TempDir(), mergeQueueTestConfig(), item, 20*time.Minute); err != nil {
+		t.Fatalf("mergeQueueSettle() error = %v", err)
+	}
+	if len(fixture.github.removedPRLabels) != 1 {
+		t.Fatalf("removedPRLabels = %+v, want the label removed (gate released)", fixture.github.removedPRLabels)
+	}
+	if len(fixture.github.rerunCalls) != 0 {
+		t.Fatalf("rerunCalls = %+v, want none (nothing completed to rerun)", fixture.github.rerunCalls)
+	}
+	marker, ok := mergequeue.ParseMarkerBody(fixture.github.createdBodies[len(fixture.github.createdBodies)-1])
 	if !ok || marker.Phase != mergequeue.PhaseDropped {
 		t.Fatalf("marker = %+v ok=%v, want dropped", marker, ok)
 	}

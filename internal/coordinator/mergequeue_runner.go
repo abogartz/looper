@@ -137,7 +137,8 @@ func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo,
 		for _, c := range checks.CheckRuns {
 			runs = append(runs, mergequeue.CheckRun{Name: c.Name, Status: c.Status, Conclusion: c.Conclusion})
 		}
-		if !mergequeue.ChecksGreen(runs, mqCfg.RequiredChecks) {
+		status := mergequeue.CheckStatus(runs, mqCfg.RequiredChecks)
+		if status == "pending" {
 			continue
 		}
 		if err := r.github.AddPullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: s.Number, Labels: []string{label}, CWD: cwd}); err != nil {
@@ -145,7 +146,15 @@ func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo,
 			continue
 		}
 		if r.logger != nil {
-			r.logger.Info("merge queue action", map[string]any{"pr": s.Number, "action": "label", "reason": "approved and checks green"})
+			reason := "approved and checks green"
+			if status == "red" {
+				// A flaky red on an approved PR is the queue's rerun
+				// job, not a reason to skip: an approved-but-unlabeled
+				// red PR had no actor to rerun it (#835/#833 sat 21-35h
+				// with a red test-windows and approvals on their heads).
+				reason = "approved, checks red — queue reruns"
+			}
+			r.logger.Info("merge queue action", map[string]any{"pr": s.Number, "action": "label", "reason": reason})
 		}
 	}
 	return nil
@@ -478,7 +487,22 @@ func (r *Runner) mergeQueueSettle(ctx context.Context, projectID, repo, cwd stri
 	}
 	if pending || !haveCI || !haveRelease || !haveFanout {
 		if r.now().UTC().After(settlingAt.Add(settleTimeout)) {
-			return halt("settle timed out")
+			// A pipeline that never completes cannot self-heal, and a
+			// halted settle on a merged PR stays in-flight forever, so
+			// the timeout must drop (bounded, gate released) — the same
+			// shape as the failed path.
+			return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, item, mergequeue.Decision{
+				Action: mergequeue.ActionDrop,
+				Reason: "settle timed out",
+				NextMarker: mergequeue.Marker{
+					PRNumber:   item.detail.Number,
+					HeadSHA:    marker.HeadSHA,
+					Phase:      mergequeue.PhaseDropped,
+					SettlingAt: marker.SettlingAt,
+					Reruns:     marker.Reruns,
+					Reason:     "settle timed out",
+				},
+			})
 		}
 		return nil
 	}
@@ -502,6 +526,24 @@ func (r *Runner) mergeQueueDrop(ctx context.Context, projectID, repo, cwd string
 	}
 	if err := r.github.RemovePullRequestLabels(bctx, githubinfra.PullRequestLabelsInput{Repo: repo, PRNumber: item.detail.Number, Labels: []string{label}, CWD: cwd}); err != nil {
 		return err
+	}
+	// A red-after-reruns drop spent the rerun budget on an approved PR.
+	// Dismiss the approvals so the eligibility sweep does not re-label the
+	// PR on the next tick and burn the budget again: the retry path stays
+	// human (re-label) or author-driven (push, new review).
+	if dec.Reason == mergequeue.ChecksRedAfterReruns {
+		if reviews, err := r.github.ListPullRequestReviews(bctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: item.detail.Number}); err == nil {
+			for _, review := range reviews {
+				if !strings.EqualFold(strings.TrimSpace(review.State), "APPROVED") {
+					continue
+				}
+				if derr := r.github.DismissReview(bctx, githubinfra.DismissReviewInput{Repo: repo, PRNumber: item.detail.Number, ReviewID: review.ID, Message: "The merge queue spent its rerun budget on the failed checks and dropped this PR. Fix the failure and re-label (or push for a fresh review) to retry.", CWD: cwd}); derr != nil {
+					r.logMergeQueue("red-drop approval dismiss failed", repo, item.detail.Number, derr)
+				}
+			}
+		} else {
+			r.logMergeQueue("red-drop review list failed", repo, item.detail.Number, err)
+		}
 	}
 	body := fmt.Sprintf("Merge queue: removed the `%s` label — %s. Fix the issue and re-label to retry.", label, dec.Reason)
 	if _, err := r.github.CreateIssueComment(bctx, githubinfra.IssueCommentInput{Repo: repo, IssueNumber: item.detail.Number, Body: body}); err != nil {

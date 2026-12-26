@@ -106,6 +106,10 @@ const (
 // head so re-sweeps never post a second review.
 const ConflictKickbackReason = "merge conflicts"
 
+// ChecksRedAfterReruns is the terminal reason when the checking phase spent
+// its rerun budget and the required checks are still red.
+const ChecksRedAfterReruns = "checks red after reruns"
+
 type CheckRun struct {
 	Name       string
 	Status     string
@@ -202,12 +206,12 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 		if snap.HasConflicts {
 			return Decision{Action: ActionRequestChanges, Reason: ConflictKickbackReason, NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns, Reason: ConflictKickbackReason}}
 		}
-		switch checkStatus(snap.CheckRuns, cfg.RequiredChecks) {
+		switch CheckStatus(snap.CheckRuns, cfg.RequiredChecks) {
 		case "red":
 			if reruns < cfg.MaxReruns {
 				return Decision{Action: ActionRerun, Reason: "failed checks", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA, Reruns: reruns + 1}}
 			}
-			return Decision{Action: ActionDrop, Reason: "checks red after reruns", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
+			return Decision{Action: ActionDrop, Reason: ChecksRedAfterReruns, NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
 		case "green":
 			// Reruns are per-phase: the settle budget counts reruns of
 			// main's post-merge pipeline, not the PR's check reruns, so
@@ -243,12 +247,13 @@ func baseMarker(snap PRSnapshot, prior *Marker, phase Phase) Marker {
 // uses this to decide whether an approved PR deserves the queue label; the
 // merge decision itself stays with Classify.
 func ChecksGreen(runs []CheckRun, required []string) bool {
-	return checkStatus(runs, required) == "green"
+	return CheckStatus(runs, required) == "green"
 }
 
-// checkStatus returns "red", "green", or "pending" over the required checks.
-// Empty RequiredChecks means every check run on the head counts.
-func checkStatus(runs []CheckRun, required []string) string {
+// CheckStatus returns "red", "green", or "pending" over the required checks.
+// Empty RequiredChecks means every check run on the head counts. Classify and
+// the eligibility sweep share this view.
+func CheckStatus(runs []CheckRun, required []string) string {
 	selected := runs
 	if len(required) > 0 {
 		want := make(map[string]bool, len(required))

@@ -93,13 +93,13 @@ func TestClassifyRerunIncrementsBudget(t *testing.T) {
 func TestCheckStatusRequiredSubset(t *testing.T) {
 	t.Parallel()
 	runs := []CheckRun{{Name: "lint", Status: "completed", Conclusion: "success"}, {Name: "smoke", Status: "in_progress"}}
-	if got := checkStatus(runs, []string{"lint", "test"}); got != "green" {
+	if got := CheckStatus(runs, []string{"lint", "test"}); got != "green" {
 		t.Fatalf("subset green: got %q", got)
 	}
-	if got := checkStatus(runs, []string{"lint", "smoke"}); got != "pending" {
+	if got := CheckStatus(runs, []string{"lint", "smoke"}); got != "pending" {
 		t.Fatalf("subset pending: got %q", got)
 	}
-	if got := checkStatus(nil, []string{"lint"}); got != "pending" {
+	if got := CheckStatus(nil, []string{"lint"}); got != "pending" {
 		t.Fatalf("missing required: got %q", got)
 	}
 }
