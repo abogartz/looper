@@ -91,6 +91,8 @@ type GitHubGateway interface {
 	ListWorkflowRuns(context.Context, githubinfra.ListWorkflowRunsInput) ([]githubinfra.WorkflowRunInfo, error)
 	RerunWorkflowRun(context.Context, githubinfra.RerunWorkflowRunInput) error
 	SubmitReview(context.Context, githubinfra.SubmitReviewInput) error
+	ListPullRequestReviews(context.Context, githubinfra.ViewPullRequestInput) ([]githubinfra.ReviewSummary, error)
+	DismissReview(context.Context, githubinfra.DismissReviewInput) error
 }
 
 type RepositoryInspector interface {

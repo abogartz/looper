@@ -1246,6 +1246,10 @@ type stubCoordinatorGitHub struct {
 	ops                      []string
 	createdBodies            []string
 	updatedBodies            []string
+	reviews                  []githubinfra.ReviewSummary
+	reviewErr                error
+	dismissedReviews         []githubinfra.DismissReviewInput
+	submittedReviews         []githubinfra.SubmitReviewInput
 	commentReads             map[int64]int
 	failAddLabels            map[string]error
 	failBlockedByIssues      map[int64][]error
@@ -1464,7 +1468,18 @@ func (s *stubCoordinatorGitHub) ListWorkflowRuns(_ context.Context, _ githubinfr
 func (s *stubCoordinatorGitHub) RerunWorkflowRun(_ context.Context, _ githubinfra.RerunWorkflowRunInput) error {
 	return nil
 }
-func (s *stubCoordinatorGitHub) SubmitReview(_ context.Context, _ githubinfra.SubmitReviewInput) error {
+func (s *stubCoordinatorGitHub) SubmitReview(_ context.Context, input githubinfra.SubmitReviewInput) error {
+	s.submittedReviews = append(s.submittedReviews, input)
+	return nil
+}
+func (s *stubCoordinatorGitHub) ListPullRequestReviews(_ context.Context, _ githubinfra.ViewPullRequestInput) ([]githubinfra.ReviewSummary, error) {
+	if s.reviewErr != nil {
+		return nil, s.reviewErr
+	}
+	return s.reviews, nil
+}
+func (s *stubCoordinatorGitHub) DismissReview(_ context.Context, input githubinfra.DismissReviewInput) error {
+	s.dismissedReviews = append(s.dismissedReviews, input)
 	return nil
 }
 

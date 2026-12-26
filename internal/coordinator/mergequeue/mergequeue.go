@@ -62,14 +62,21 @@ const (
 type Action string
 
 const (
-	ActionNone         Action = "none"
-	ActionUpdateBranch Action = "update-branch"
-	ActionWait         Action = "wait"
-	ActionRerun        Action = "rerun"
-	ActionMerge        Action = "merge"
-	ActionWaitSettle   Action = "wait-settle"
-	ActionDrop         Action = "drop"
+	ActionNone           Action = "none"
+	ActionUpdateBranch   Action = "update-branch"
+	ActionWait           Action = "wait"
+	ActionRerun          Action = "rerun"
+	ActionMerge          Action = "merge"
+	ActionWaitSettle     Action = "wait-settle"
+	ActionDrop           Action = "drop"
+	ActionRequestChanges Action = "request-changes"
 )
+
+// ConflictKickbackReason is the halted-marker reason for a conflict
+// kick-back. The runner turns it into a REQUEST_CHANGES review; Classify
+// uses the same string to recognize an already-sent kick-back on the same
+// head so re-sweeps never post a second review.
+const ConflictKickbackReason = "merge conflicts"
 
 type CheckRun struct {
 	Name       string
@@ -120,9 +127,12 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 		return Decision{Action: ActionNone, Reason: "label removed"}
 	}
 	// A settled marker with a reason is terminal — with two exceptions.
-	// PhaseDropped: the drop removes the label, so a dropped marker with
-	// the label back means the PR was re-labeled to retry (the drop
-	// comment promises exactly this); restart with a fresh rerun budget.
+	// PhaseDropped: a plain drop removes the label, so a dropped marker
+	// with the label back means the PR was re-labeled to retry (the drop
+	// comment promises exactly this); a conflict kick-back keeps the
+	// label, and the kick-back guard in the conflict branch leaves it
+	// alone on the same head. Either way a new head restarts with a
+	// fresh rerun budget.
 	// PhaseSettling on a MERGED PR: the halt re-evaluates the post-merge
 	// pipeline every sweep, so a flaky failure self-heals when the
 	// pipeline recovers (settle completes and cleans the label) instead
@@ -162,7 +172,7 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 			return Decision{Action: ActionUpdateBranch, Reason: "head drifted", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA, Reruns: reruns}}
 		}
 		if snap.HasConflicts {
-			return Decision{Action: ActionDrop, Reason: "merge conflicts", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns}}
+			return Decision{Action: ActionRequestChanges, Reason: ConflictKickbackReason, NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reruns: reruns, Reason: ConflictKickbackReason}}
 		}
 		switch checkStatus(snap.CheckRuns, cfg.RequiredChecks) {
 		case "red":
@@ -177,7 +187,14 @@ func Classify(snap PRSnapshot, prior *Marker, cfg Config, now time.Time) Decisio
 		}
 	}
 	if snap.HasConflicts {
-		return Decision{Action: ActionDrop, Reason: "merge conflicts", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA}}
+		// A kick-back already sent on this exact head: leave the PR alone
+		// until the author pushes (new head re-enters the branches below —
+		// still conflicting re-kicks on the new head, resolved continues
+		// to update-branch with a fresh rerun budget).
+		if prior != nil && prior.Phase == PhaseDropped && prior.HeadSHA == snap.HeadSHA && prior.Reason == ConflictKickbackReason {
+			return Decision{Action: ActionNone, Reason: "conflict kick-back sent", NextMarker: *prior}
+		}
+		return Decision{Action: ActionRequestChanges, Reason: ConflictKickbackReason, NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseDropped, HeadSHA: snap.HeadSHA, Reason: ConflictKickbackReason}}
 	}
 	return Decision{Action: ActionUpdateBranch, Reason: "queued", NextMarker: Marker{PRNumber: snap.Number, Phase: PhaseChecking, HeadSHA: snap.HeadSHA}}
 }

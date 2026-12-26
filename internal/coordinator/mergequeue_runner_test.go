@@ -1,9 +1,11 @@
 package coordinator
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/nexu-io/looper/internal/config"
 	"github.com/nexu-io/looper/internal/coordinator/mergequeue"
 	"github.com/nexu-io/looper/internal/diffanchor"
 	githubinfra "github.com/nexu-io/looper/internal/infra/github"
@@ -85,5 +87,106 @@ func TestFindMergeQueueMarkerReadsInlineAndLegacyBodies(t *testing.T) {
 	m2, c2 := findMergeQueueMarker(legacyOnly)
 	if m2 == nil || c2 == nil || c2.ID != 7 || m2.PRNumber != 7 {
 		t.Fatalf("findMergeQueueMarker(legacy) = (%v, %v), want legacy marker", m2, c2)
+	}
+}
+
+func mergeQueueTestConfig() config.CoordinatorMergeQueueConfig {
+	return config.CoordinatorMergeQueueConfig{
+		Enabled:        true,
+		Label:          "looper:merge",
+		Strategy:       "merge",
+		MaxReruns:      2,
+		SettleTimeout:  "20m",
+		MergeIdentity:  "fixer",
+		NotifyIdentity: "triager",
+	}
+}
+
+// A conflicting labeled PR goes back to its author as a formal
+// REQUEST_CHANGES review; the label stays so the queue keeps ownership and
+// the author's push re-enters the queue automatically. Re-sweeps on the
+// same head must not post a second review.
+func TestMergeQueueConflictKickback(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	if !diffanchor.ValidateTopLevelLocation(mergeQueueKickbackBody("head-a")).Valid {
+		t.Fatal("kick-back body lost its location heading")
+	}
+	head := "6f55d655b2dbc34d1818f77d337b9cdeb05dd9b9"
+	fixture.github.pullRequests[42] = githubinfra.PullRequestDetail{
+		Number: 42, State: "OPEN", HeadSHA: head, HasConflicts: true,
+		Labels: []string{"looper:merge"}, ReviewDecision: "REVIEW_REQUIRED",
+	}
+	sweep := func() {
+		t.Helper()
+		if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+			t.Fatalf("DiscoverIssues() error = %v", err)
+		}
+	}
+	sweep()
+	if len(fixture.github.submittedReviews) != 1 {
+		t.Fatalf("submitted %d reviews, want 1 kick-back", len(fixture.github.submittedReviews))
+	}
+	review := fixture.github.submittedReviews[0]
+	if review.Event != "REQUEST_CHANGES" || review.CommitID != head {
+		t.Fatalf("kick-back review = event %q commit %q, want REQUEST_CHANGES on %q", review.Event, review.CommitID, head)
+	}
+	if !strings.Contains(review.Body, mergeQueueKickbackMarker) || !strings.Contains(review.Body, head) {
+		t.Fatalf("kick-back body lost marker or head: %q", review.Body)
+	}
+	if len(fixture.github.removedPRLabels) != 0 {
+		t.Fatalf("kick-back removed labels: %+v (the queue must keep ownership)", fixture.github.removedPRLabels)
+	}
+	if len(fixture.github.createdBodies) != 1 {
+		t.Fatalf("created %d comments, want 1 marker", len(fixture.github.createdBodies))
+	}
+	marker, ok := mergequeue.ParseMarkerBody(fixture.github.createdBodies[0])
+	if !ok || marker.Phase != mergequeue.PhaseDropped || marker.Reason != mergequeue.ConflictKickbackReason || marker.HeadSHA != head {
+		t.Fatalf("kick-back marker = %+v ok=%v", marker, ok)
+	}
+	// Same head, still conflicting: the marker guard holds, no second review.
+	kicked := fixture.github.pullRequests[42]
+	kicked.IssueComments = []githubinfra.CommentInfo{{ID: 1, Body: fixture.github.createdBodies[0]}}
+	fixture.github.pullRequests[42] = kicked
+	sweep()
+	if len(fixture.github.submittedReviews) != 1 {
+		t.Fatalf("re-sweep re-sent the kick-back: %d reviews", len(fixture.github.submittedReviews))
+	}
+}
+
+// A pushed conflict fix re-enters the queue: the merge path dismisses the
+// queue's own REQUEST_CHANGES kick-back first (an undismissed
+// CHANGES_REQUESTED keeps reviewDecision blocked no matter who approves),
+// then the owner-session approval proceeds as usual.
+func TestMergeQueueMergeDismissesOwnKickback(t *testing.T) {
+	t.Parallel()
+	fixture := newCoordinatorFixture(t)
+	fixture.cfg.Roles.Coordinator.PollInterval = "0s"
+	fixture.cfg.Roles.Coordinator.MergeQueue = mergeQueueTestConfig()
+	head := "6f55d655b2dbc34d1818f77d337b9cdeb05dd9b9"
+	markerBody := mergequeue.FormatMarkerBody([]byte(`{"prNumber":43,"headSha":"` + head + `","phase":"checking"}`))
+	fixture.github.pullRequests[43] = githubinfra.PullRequestDetail{
+		Number: 43, State: "OPEN", HeadSHA: head,
+		Labels: []string{"looper:merge"}, ReviewDecision: "CHANGES_REQUESTED",
+		IssueComments: []githubinfra.CommentInfo{{ID: 7, Body: markerBody}},
+	}
+	fixture.github.prCheckRuns[head] = githubinfra.PullRequestCheckRuns{CheckRuns: []githubinfra.PullRequestCheckRun{
+		{Name: "lint", Status: "completed", Conclusion: "success"},
+		{Name: "test", Status: "completed", Conclusion: "success"},
+	}}
+	fixture.github.reviews = []githubinfra.ReviewSummary{
+		{ID: 99, Author: "triager", State: "CHANGES_REQUESTED", Body: mergeQueueKickbackBody(head)},
+		{ID: 100, Author: "someone", State: "COMMENTED", Body: "unrelated"},
+	}
+	if _, err := fixture.runner.DiscoverIssues(context.Background(), DiscoveryInput{ProjectID: fixture.projectID, Repo: "acme/looper"}); err != nil {
+		t.Fatalf("DiscoverIssues() error = %v", err)
+	}
+	if len(fixture.github.dismissedReviews) != 1 || fixture.github.dismissedReviews[0].ReviewID != 99 {
+		t.Fatalf("dismissed = %+v, want only the kick-back review 99", fixture.github.dismissedReviews)
+	}
+	if len(fixture.github.submittedReviews) != 1 || fixture.github.submittedReviews[0].Event != "APPROVE" {
+		t.Fatalf("submitted = %+v, want the owner-session APPROVE after dismissal", fixture.github.submittedReviews)
 	}
 }

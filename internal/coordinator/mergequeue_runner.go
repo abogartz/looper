@@ -85,6 +85,8 @@ func (r *Runner) applyMergeQueue(ctx context.Context, projectID, repo, cwd strin
 		return r.mergeQueueSettle(ctx, projectID, repo, cwd, cfg, *target, settleTimeout)
 	case mergequeue.ActionDrop:
 		return r.mergeQueueDrop(ctx, projectID, repo, cwd, cfg, *target, dec)
+	case mergequeue.ActionRequestChanges:
+		return r.mergeQueueKickback(ctx, projectID, repo, cwd, cfg, *target, snap, dec)
 	}
 	return nil
 }
@@ -220,6 +222,11 @@ func (r *Runner) mergeQueueNotifyContext(ctx context.Context, projectID, identit
 }
 
 func (r *Runner) mergeQueueMerge(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, strategy string, dec mergequeue.Decision) error {
+	// Best-effort: clear our own kick-backs before the approval check so a
+	// pushed fix is not held by a CHANGES_REQUESTED it already resolved.
+	if err := r.dismissKickbackReviews(ctx, repo, item.detail.Number, cwd); err != nil {
+		r.logMergeQueue("kickback dismiss failed", repo, item.detail.Number, err)
+	}
 	if !strings.EqualFold(strings.TrimSpace(item.detail.ReviewDecision), "APPROVED") {
 		if strings.TrimSpace(cfg.ApproveIdentity) == "" {
 			// Machine-user approval: the sweep context carries no hosting
@@ -361,6 +368,65 @@ func (r *Runner) mergeQueueDrop(ctx context.Context, projectID, repo, cwd string
 		return err
 	}
 	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+}
+
+// mergeQueueKickbackMarker identifies the queue's own conflict kick-back
+// reviews inside their bodies: the same-head re-send check and the
+// re-entry dismissal both match on it, so no reviewer identity has to be
+// resolved.
+const mergeQueueKickbackMarker = "looper:mergequeue-kickback"
+
+// mergeQueueKickbackBody carries a markdown heading so the top-level review
+// body passes the diffanchor location gate (ValidateTopLevelLocation
+// rejects bodies without file/heading/line context).
+func mergeQueueKickbackBody(headSHA string) string {
+	return fmt.Sprintf("## Merge queue: merge conflicts\n\nThis PR conflicts with the base branch, so the merge queue kicked it back. Merge or rebase the base branch into your branch and push — the queue picks the PR up again automatically: fresh checks, then merge.\n\n<!-- %s {\"headSha\":\"%s\"} -->", mergeQueueKickbackMarker, headSHA)
+}
+func (r *Runner) mergeQueueKickback(ctx context.Context, projectID, repo, cwd string, cfg config.CoordinatorMergeQueueConfig, item mergeQueueItem, snap mergequeue.PRSnapshot, dec mergequeue.Decision) error {
+	bctx, err := r.mergeQueueNotifyContext(ctx, projectID, cfg.NotifyIdentity)
+	if err != nil {
+		return err
+	}
+	reviews, err := r.github.ListPullRequestReviews(bctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: item.detail.Number, CWD: cwd})
+	if err != nil {
+		return err
+	}
+	for _, review := range reviews {
+		if strings.Contains(review.Body, mergeQueueKickbackMarker) && strings.Contains(review.Body, snap.HeadSHA) && strings.EqualFold(strings.TrimSpace(review.State), "CHANGES_REQUESTED") {
+			// Kick-back already sent on this head: only (re)persist the marker.
+			return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+		}
+	}
+	if err := r.github.SubmitReview(bctx, githubinfra.SubmitReviewInput{
+		Repo:     repo,
+		PRNumber: item.detail.Number,
+		Event:    "REQUEST_CHANGES",
+		Body:     mergeQueueKickbackBody(snap.HeadSHA),
+		CommitID: snap.HeadSHA,
+		CWD:      cwd,
+	}); err != nil {
+		return err
+	}
+	return r.persistMergeQueueMarker(bctx, repo, item.detail, dec.NextMarker)
+}
+
+// dismissKickbackReviews clears the queue's own conflict kick-backs so a
+// pushed fix can reach APPROVED again: an undismissed CHANGES_REQUESTED
+// keeps reviewDecision blocked no matter who approves afterwards.
+func (r *Runner) dismissKickbackReviews(ctx context.Context, repo string, pr int64, cwd string) error {
+	reviews, err := r.github.ListPullRequestReviews(ctx, githubinfra.ViewPullRequestInput{Repo: repo, PRNumber: pr, CWD: cwd})
+	if err != nil {
+		return err
+	}
+	for _, review := range reviews {
+		if !strings.Contains(review.Body, mergeQueueKickbackMarker) || !strings.EqualFold(strings.TrimSpace(review.State), "CHANGES_REQUESTED") {
+			continue
+		}
+		if err := r.github.DismissReview(ctx, githubinfra.DismissReviewInput{Repo: repo, PRNumber: pr, ReviewID: review.ID, Message: "conflicts resolved; the PR re-entered the merge queue", CWD: cwd}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func findMergeQueueMarker(comments []githubinfra.CommentInfo) (*mergequeue.Marker, *githubinfra.CommentInfo) {
