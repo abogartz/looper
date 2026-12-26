@@ -122,7 +122,7 @@ func (r *Runner) labelEligiblePullRequests(ctx context.Context, projectID, repo,
 		return err
 	}
 	for _, s := range prs {
-		if s.IsDraft || s.HasConflicts || !strings.EqualFold(strings.TrimSpace(s.ReviewDecision), "APPROVED") {
+		if s.IsDraft || s.HasConflicts || !latestReviewApproved(s.Reviews) {
 			continue
 		}
 		if hasLabel(s.Labels, label) {
@@ -158,6 +158,26 @@ func hasLabel(labels []string, label string) bool {
 		}
 	}
 	return false
+}
+
+// latestReviewApproved reports whether the most recent non-comment review is
+// an approval. reviewDecision is deliberately not the signal: reviewer-lane
+// approvals come from an app identity without collaborator write access, and
+// GitHub does not count those in reviewDecision (it stays REVIEW_REQUIRED),
+// so a sweep keyed on reviewDecision never labels them — eight hours of
+// approved, green PRs sat unlabeled that way. The merge path's owner
+// approval is the authority; the label is only intake.
+func latestReviewApproved(reviews []map[string]any) bool {
+	state := ""
+	for _, review := range reviews {
+		s, _ := review["state"].(string)
+		s = strings.ToUpper(strings.TrimSpace(s))
+		if s == "" || s == "COMMENTED" {
+			continue
+		}
+		state = s
+	}
+	return state == "APPROVED"
 }
 
 // pickMergeQueueTarget chooses the single PR the sweep advances. Serial
